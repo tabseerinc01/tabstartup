@@ -126,12 +126,7 @@ export default function FounderPublicProfilePage() {
         }
       } catch (error: any) {
         console.error("Error loading founder profile:", error);
-        if (error.code === 'permission-denied') {
-          errorEmitter.emit('permission-error', new FirestorePermissionError({
-            path: `professionalProfiles/founder_${uid}`,
-            operation: 'get',
-          }));
-        }
+
       } finally {
         setIsLoading(false);
       }
@@ -246,7 +241,7 @@ export default function FounderPublicProfilePage() {
       <div className="flex min-h-screen flex-col">
         <PublicHeader />
         <main className="flex-1 flex flex-col items-center justify-center p-4">
-          <h1 className="text-2xl font-bold mb-4">Founder not found</h1>
+          <h1 className="text-2xl font-bold mb-4">Founder profile is not available</h1>
           <Button asChild><Link href="/founders">Back to Founders</Link></Button>
         </main>
         <PublicFooter />

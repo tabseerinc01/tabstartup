@@ -49,6 +49,7 @@ export default function InvestorPublicProfilePage() {
     async function loadData() {
       if (!firestore || !uid) return;
       setIsLoading(true);
+      setInvestor(null);
       try {
         const snap = await getDoc(doc(firestore, 'professionalProfiles', `investor_${uid}`));
 
@@ -61,9 +62,9 @@ export default function InvestorPublicProfilePage() {
           profileData?.status === 'published' &&
           profileData?.visibility === 'public';
 
-        if (validPublication) {
-          setInvestor({ id: snap.id, ...snap.data() });
-        }
+        if (!validPublication) return;
+
+        setInvestor({ id: snap.id, ...snap.data() });
 
         if (currentUser?.uid) {
           const [startupSnap, userSnap, pitchesSnap] = await Promise.all([

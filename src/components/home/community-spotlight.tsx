@@ -9,7 +9,7 @@ import { MapPin, Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { mockFounders } from '@/lib/mock-data';
+
 
 export function CommunitySpotlight() {
   const [founders, setFounders] = useState<any[]>([]);
@@ -21,52 +21,29 @@ export function CommunitySpotlight() {
       if (!firestore) return;
       setIsLoading(true);
       try {
-        // 1. Fetch using multi-role support
-        const multiRoleQuery = query(
-          collection(firestore, 'publicProfiles'),
-          where('roles', 'array-contains', 'founder'),
-          limit(12)
-        );
-        
-        // 2. Legacy check
-        const legacyRoleQuery = query(
-          collection(firestore, 'publicProfiles'),
+        const spotlightQuery = query(
+          collection(firestore, 'professionalProfiles'),
           where('role', '==', 'founder'),
-          limit(12)
+          where('status', '==', 'published'),
+          where('visibility', '==', 'public'),
+          where('schemaVersion', '==', 1),
+          limit(6)
         );
 
-        const [multiSnap, legacySnap] = await Promise.all([
-          getDocs(multiRoleQuery),
-          getDocs(legacyRoleQuery)
-        ]);
+        const snapshot = await getDocs(spotlightQuery);
 
-        const userMap = new Map();
-        multiSnap.docs.forEach(d => userMap.set(d.id, { id: d.id, ...d.data() }));
-        legacySnap.docs.forEach(d => {
-          if (!userMap.has(d.id)) userMap.set(d.id, { id: d.id, ...d.data() });
-        });
+        const profiles = snapshot.docs
+          .map(doc => doc.data())
+          .filter(data =>
+            typeof data.uid === 'string' &&
+            data.uid.length > 0
+          )
+          .map(data => ({ ...data, id: data.uid }));
 
-        const users = Array.from(userMap.values());
-
-        // 3. Fetch only ACTIVE startups to check visibility
-        const startupsQ = query(
-          collection(firestore, 'startups'),
-          where('status', '==', 'active')
-        );
-        const startupsSnap = await getDocs(startupsQ);
-        const activeStartupsMap = new Map();
-        startupsSnap.docs.forEach(doc => {
-          const data = doc.data();
-          activeStartupsMap.set(data.ownerUid, data);
-        });
-
-        // 4. Filter and slice
-        const spotlightUsers = users.slice(0, 6);
-
-        setFounders(spotlightUsers.length > 0 ? spotlightUsers : mockFounders.slice(0, 6));
+        setFounders(profiles);
       } catch (error) {
-        console.error("Error loading spotlight:", error);
-        setFounders(mockFounders.slice(0, 6));
+        console.error('Error loading spotlight:', error);
+        setFounders([]);
       } finally {
         setIsLoading(false);
       }
@@ -78,6 +55,14 @@ export function CommunitySpotlight() {
     return (
       <div className="flex py-12 items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (founders.length === 0) {
+    return (
+      <div className="py-12 text-center text-muted-foreground">
+        No published founder profiles available yet.
       </div>
     );
   }
