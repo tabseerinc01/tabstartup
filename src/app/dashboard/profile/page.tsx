@@ -8,6 +8,7 @@ import { EmailVerificationCard } from '@/components/account/email-verification-c
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,6 +24,25 @@ import { Badge } from '@/components/ui/badge';
 import { validateImage, uploadProfileImage } from '@/lib/storage-helpers';
 import { ProfessionalPublicationCard } from '@/components/account/professional-publication-card';
 import { useProfessionalPublication } from '@/hooks/use-professional-publication';
+
+type ProfileTab = 'personal' | 'founder' | 'investor' | 'mentor' | 'verification';
+
+const TAB_FIELDS = {
+  personal: [
+    'fullName', 'headline', 'location', 'bio', 'skills',
+    'linkedinUrl', 'website', 'experience'
+  ],
+  founder: ['availability'],
+  investor: [
+    'investorHeadline', 'investorBio', 'investmentFocus',
+    'preferredStage', 'ticketSize'
+  ],
+  mentor: [
+    'mentorBio', 'mentorSkills',
+    'yearsOfExperience', 'mentorAvailability'
+  ],
+  verification: [],
+} as const;
 
 const AVAILABLE_ROLES = [
   { id: 'founder', label: 'Founder', icon: Zap },
@@ -52,6 +72,27 @@ function ProfileEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
+  const [activeTab, setActiveTab] = useState<ProfileTab>('personal');
+
+  useEffect(() => {
+    const openLinkedTab = () => {
+      const hash = window.location.hash;
+      const linkedTabs: Record<string, ProfileTab> = {
+        '#email-verification': 'verification',
+        '#phone-verification': 'verification',
+
+        '#founder-profile-fields': 'founder',
+        '#investor-profile-fields': 'investor',
+        '#mentor-profile-fields': 'mentor',
+      };
+
+      if (linkedTabs[hash]) setActiveTab(linkedTabs[hash]);
+    };
+
+    openLinkedTab();
+    window.addEventListener('hashchange', openLinkedTab);
+    return () => window.removeEventListener('hashchange', openLinkedTab);
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -129,12 +170,38 @@ function ProfileEditor({
     achievements: [''],
   });
 
+  useEffect(() => {
+    if (!profileLoaded) return;
+
+    const openPublicationTab = () => {
+      if (window.location.hash !== '#profile-publication') return;
+
+      const role = (['founder', 'investor', 'mentor'] as const)
+        .find(item => userRoles.includes(item));
+
+      setActiveTab(role ?? 'personal');
+    };
+
+    openPublicationTab();
+    window.addEventListener('hashchange', openPublicationTab);
+
+    return () =>
+      window.removeEventListener('hashchange', openPublicationTab);
+  }, [profileLoaded, userRoles]);
+
   const [savedFormData, setSavedFormData] =
     useState<typeof formData | null>(null);
 
-  const hasUnsavedChanges =
+  const isTabDirty = (tab: ProfileTab) =>
     savedFormData === null ||
-    JSON.stringify(formData) !== JSON.stringify(savedFormData);
+    TAB_FIELDS[tab].some(field =>
+      JSON.stringify(formData[field]) !==
+      JSON.stringify(savedFormData[field])
+    );
+
+  const hasUnsavedChanges =
+    isTabDirty('personal') ||
+    isTabDirty(activeTab);
 
   const editorBusy =
     isSaving ||
@@ -305,31 +372,41 @@ function ProfileEditor({
     if (!beginMutation()) return;
 
     const submittedForm = formData;
+    const submittedTab = activeTab;
 
     setIsSaving(true);
     try {
-      const skillsArray = formData.skills.split(',').map(s => s.trim()).filter(s => s !== '');
-      const focusArray = formData.investmentFocus.split(',').map(s => s.trim()).filter(s => s !== '');
-      const stageArray = formData.preferredStage.split(',').map(s => s.trim()).filter(s => s !== '');
-      const cofounderSkillsArray = formData.cofounderSkills.split(',').map(s => s.trim()).filter(s => s !== '');
-      const mentorSkillsArray = formData.mentorSkills.split(',').map(s => s.trim()).filter(s => s !== '');
-      
-      const updatedData = {
-        ...formData,
-        skills: skillsArray,
-        investmentFocus: focusArray,
-        preferredStage: stageArray,
-        cofounderSkills: cofounderSkillsArray,
-        mentorSkills: mentorSkillsArray,
-        isMentor: userRoles.includes('mentor'),
-      };
+      const profileFields: Record<string, unknown> = {};
+      const savedFields: Partial<typeof formData> = {};
 
-      const { isMentor, ...profileFields } = updatedData;
+      for (const field of TAB_FIELDS[submittedTab]) {
+        const value = submittedForm[field];
+
+        if (
+          savedFormData &&
+          JSON.stringify(value) === JSON.stringify(savedFormData[field])
+        ) continue;
+
+        profileFields[field] =
+          field === 'skills' ||
+          field === 'investmentFocus' ||
+          field === 'preferredStage' ||
+          field === 'mentorSkills'
+            ? String(value).split(',').map(item => item.trim()).filter(Boolean)
+            : value;
+
+        Object.assign(savedFields, { [field]: value });
+      }
+
+      if (Object.keys(profileFields).length === 0) return;
+
       await mutateOwnProfile(user, 'update', profileFields);
 
       if (!mountedRef.current) return;
 
-      setSavedFormData(submittedForm);
+      setSavedFormData(prev =>
+        prev ? { ...prev, ...savedFields } : prev
+      );
 
       toast({
         title: "Success",
@@ -424,23 +501,54 @@ function ProfileEditor({
             ))}
           </div>
         </div>
-        <Button onClick={handleSave} disabled={editorBusy || !profileLoaded} className="rounded-xl h-11 px-8 font-bold shadow-lg shadow-primary/20">
+        {activeTab !== 'verification' && (
+        <Button onClick={handleSave} disabled={editorBusy || !profileLoaded || !isTabDirty(activeTab)} className="rounded-xl h-11 px-8 font-bold shadow-lg shadow-primary/20">
           {isSaving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-          Save Changes
+          Save {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
         </Button>
+        )}
       </div>
       
-      <EmailVerificationCard
-        user={user}
-        onVerificationChange={onVerificationChange}
-      />
+      <Tabs
+        value={activeTab}
+        onValueChange={value => setActiveTab(value as ProfileTab)}
+      >
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-5">
+          {(['personal', 'founder', 'investor', 'mentor', 'verification'] as const).map(tab => (
+            <TabsTrigger
+              key={tab}
+              value={tab}
+              disabled={editorBusy}
+              className="min-h-11 capitalize"
+            >
+              {tab}
+              {tab !== 'verification' && isTabDirty(tab) ? ' *' : ''}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
-      {user && <PhoneVerificationCard user={user} />}
+      <div hidden={activeTab !== 'verification'} className={activeTab === 'verification' ? 'space-y-4' : 'hidden'}>
+        <EmailVerificationCard
+          user={user}
+          onVerificationChange={onVerificationChange}
+        />
+        {user && <PhoneVerificationCard user={user} />}
+        <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <CardContent className="flex items-center gap-3 p-5">
+            <ShieldCheck className="h-5 w-5 text-slate-500" />
+            <div>
+              <p className="text-sm font-semibold">Identity Verification</p>
+              <p className="text-sm text-muted-foreground">Coming soon</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
+      <div className={activeTab === "verification" ? "hidden" : "space-y-6"}>
+        <div className="space-y-6">
           
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-primary/5 ring-1 ring-primary/10 overflow-hidden">
+          <Card hidden={activeTab !== "personal"} className="border-none shadow-xl rounded-[2.5rem] bg-primary/5 ring-1 ring-primary/10 overflow-hidden">
             <CardHeader className="pb-4">
               <CardTitle className="text-lg font-black flex items-center gap-2">
                 <Users className="h-5 w-5 text-primary" /> Ecosystem Roles
@@ -473,9 +581,9 @@ function ProfileEditor({
             </CardContent>
           </Card>
 
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
+          <Card hidden={activeTab !== "personal"} className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
             <CardHeader className="p-8 pb-4">
-              <CardTitle className="text-xl font-black">Basic Information</CardTitle>
+              <CardTitle className="text-xl font-black">Personal Information</CardTitle>
               <CardDescription>Complete your profile before publishing it to the community directory.</CardDescription>
             </CardHeader>
             <CardContent className="p-8 space-y-8">
@@ -602,7 +710,7 @@ function ProfileEditor({
           </Card>
 
 
-          {userRoles.includes('investor') && (
+          {activeTab === 'investor' && userRoles.includes('investor') && (
             <Card id="investor-profile-fields" className="border-none shadow-xl rounded-[2rem] bg-background ring-1 ring-slate-100">
               <CardHeader className="p-6 pb-4 sm:p-8">
                 <CardTitle className="text-xl font-black">
@@ -717,7 +825,7 @@ function ProfileEditor({
             </Card>
           )}
 
-          {userRoles.includes('mentor') && (
+          {activeTab === 'mentor' && userRoles.includes('mentor') && (
             <Card id="mentor-profile-fields" className="border-none shadow-xl rounded-[2rem] bg-background ring-1 ring-slate-100">
               <CardHeader className="p-6 pb-4 sm:p-8">
                 <CardTitle className="text-xl font-black">
@@ -812,7 +920,7 @@ function ProfileEditor({
             </Card>
           )}
 
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
+          <Card hidden={activeTab !== "personal"} className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
             <CardHeader className="p-8 pb-4">
               <CardTitle className="text-xl font-black">Professional History</CardTitle>
               <CardDescription>Chronicle your career journey for verification.</CardDescription>
@@ -869,8 +977,34 @@ function ProfileEditor({
         </div>
 
         <div className="space-y-6">
+          {activeTab !== 'personal' &&
+            activeTab !== 'verification' &&
+            !userRoles.includes(activeTab) && (
+              <Card className="rounded-2xl">
+                <CardHeader>
+                  <CardTitle className="capitalize">{activeTab} Profile</CardTitle>
+                  <CardDescription>
+                    Activate this role to complete your professional profile.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Button
+                    disabled={editorBusy || !profileLoaded}
+                    onClick={() => activateRole(activeTab)}
+                    className="capitalize"
+                  >
+                    Activate {activeTab} Role
+                  </Button>
+                </CardContent>
+              </Card>
+          )}
+
           {/* Professional Publication Status */}
+          {activeTab !== 'personal' &&
+            activeTab !== 'verification' && (
           <ProfessionalPublicationCard
+            roleFilter={activeTab}
+            onEmailVerificationClick={() => setActiveTab('verification')}
             publication={{
               ...publication,
               changePublication: async (role, action) => {
@@ -896,8 +1030,9 @@ function ProfileEditor({
             hasUnsavedChanges={hasUnsavedChanges}
             emailVerified={effectiveEmailVerified}
           />
+          )}
 
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-slate-900 text-white overflow-hidden relative group">
+          <Card hidden={activeTab !== "founder" || !userRoles.includes("founder")} className="border-none shadow-xl rounded-[2.5rem] bg-slate-900 text-white overflow-hidden relative group">
             <CardHeader className="pb-4 relative z-10">
               <CardTitle className="text-lg font-black flex items-center gap-2">
                 <Globe className="h-5 w-5 text-primary" /> Availability Preferences
@@ -942,7 +1077,7 @@ function ProfileEditor({
             <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
           </Card>
 
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
+          <Card hidden={activeTab !== "personal"} className="border-none shadow-xl rounded-[2.5rem] bg-background ring-1 ring-slate-100 overflow-hidden">
             <CardHeader className="pb-4">
               <CardTitle className="text-lg font-black">Social Presence</CardTitle>
             </CardHeader>

@@ -82,6 +82,33 @@ function VerificationCardContent({
     onVerificationChange?.(effectiveVerification);
   }, [effectiveVerification, onVerificationChange]);
 
+  if (mode === 'profile' && verified && !error) {
+    return (
+      <Card
+        id="email-verification"
+        className="rounded-2xl border-slate-200 shadow-sm"
+      >
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <Mail className="h-5 w-5 shrink-0 text-slate-500" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold">
+                Email Address
+              </p>
+              <p className="break-all text-sm text-muted-foreground">
+                {user.email}
+              </p>
+            </div>
+          </div>
+          <Badge className="gap-1.5 bg-green-100 text-green-800 hover:bg-green-100">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Verified
+          </Badge>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card
       id="email-verification"

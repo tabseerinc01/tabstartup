@@ -36,6 +36,8 @@ type Props = {
   publication: ReturnType<
     typeof useProfessionalPublication
   >;
+  roleFilter?: ProfessionalProfileRole;
+  onEmailVerificationClick?: () => void;
   editable?: boolean;
   disabled?: boolean;
   hasUnsavedChanges?: boolean;
@@ -53,6 +55,8 @@ const ROLE_LABELS: Record<
 
 export function ProfessionalPublicationCard({
   publication,
+  roleFilter,
+  onEmailVerificationClick,
   editable = false,
   disabled = false,
   hasUnsavedChanges = false,
@@ -68,9 +72,12 @@ export function ProfessionalPublicationCard({
   } = publication;
 
   const roles = status?.roles.filter(item =>
-    item.readiness.eligible ||
-    !item.readiness.blockers.includes('ROLE_NOT_OWNED') ||
-    item.storedPublicationStatus !== 'absent'
+    (!roleFilter || item.role === roleFilter) &&
+    (
+      item.readiness.eligible ||
+      !item.readiness.blockers.includes('ROLE_NOT_OWNED') ||
+      item.storedPublicationStatus !== 'absent'
+    )
   ) ?? [];
 
   const actionDisabled =
@@ -88,7 +95,9 @@ export function ProfessionalPublicationCard({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 text-xl font-black">
             <Globe className="h-5 w-5 text-primary" />
-            Profile Quality & Publication
+            {roleFilter
+              ? ROLE_LABELS[roleFilter] + ' Publication'
+              : 'Profile Quality & Publication'}
           </CardTitle>
 
           <Button
@@ -149,7 +158,7 @@ export function ProfessionalPublicationCard({
 
         {status && (
           <>
-            <div className="rounded-xl bg-slate-50 p-4 space-y-2">
+            <div hidden={!!roleFilter && status.emailVerified} className="rounded-xl bg-slate-50 p-4 space-y-2">
               <p className="text-sm font-semibold">
                 Email requirement for publication
               </p>
@@ -171,12 +180,23 @@ export function ProfessionalPublicationCard({
 
               {!status.emailVerified &&
                 emailVerified !== true && (
-                  <Link
-                    href="/dashboard/profile#email-verification"
-                    className="text-sm font-medium text-primary underline"
-                  >
-                    Check email verification
-                  </Link>
+                  onEmailVerificationClick ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0"
+                      onClick={onEmailVerificationClick}
+                    >
+                      Check email verification
+                    </Button>
+                  ) : (
+                    <Link
+                      href="/dashboard/profile#email-verification"
+                      className="text-sm font-medium text-primary underline"
+                    >
+                      Check email verification
+                    </Link>
+                  )
                 )}
             </div>
 
