@@ -52,6 +52,14 @@ import {
   isGlobalAccountEligible,
 } from '@/services/account-suspension-guard.service';
 
+import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+} from '@/lib/account-activation';
+
+import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
+
 const PROFESSIONAL_ROLES = [
   'founder',
   'investor',
@@ -192,6 +200,10 @@ export async function publishOwnProfessionalProfile(
     .collection('users')
     .doc(uid);
 
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
+
   const profileId = getProfessionalProfileId(
     uid,
     role
@@ -209,6 +221,9 @@ export async function publishOwnProfessionalProfile(
       const userSnap =
         await transaction.get(userRef);
 
+      const activationSnap =
+        await transaction.get(activationRef);
+
       const publicSnap =
         await transaction.get(publicRef);
 
@@ -219,6 +234,18 @@ export async function publishOwnProfessionalProfile(
       if (!userSnap.exists) {
         throw new Error('USER_NOT_FOUND');
       }
+
+      assertStartupAccountActivated(
+        uid,
+        identitySnap,
+        activationSnap,
+        userSnap,
+        {
+          email: authUser.email || '',
+          authCreationTime:
+            Date.parse(authUser.metadata.creationTime),
+        }
+      );
 
       const data = userSnap.data()!;
 
@@ -352,7 +379,7 @@ export async function unpublishOwnProfessionalProfile(
 ) {
   assertRole(role);
 
-  const { uid } =
+  const { uid, authUser } =
     await authenticatePublishingOwner(idToken);
 
   const { adminDb } = getFirebaseAdmin();
@@ -363,6 +390,10 @@ export async function unpublishOwnProfessionalProfile(
 
   const userRef = adminDb
     .collection('users')
+    .doc(uid);
+
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
     .doc(uid);
 
   const profileId = getProfessionalProfileId(
@@ -382,6 +413,9 @@ export async function unpublishOwnProfessionalProfile(
       const userSnap =
         await transaction.get(userRef);
 
+      const activationSnap =
+        await transaction.get(activationRef);
+
       const publicSnap =
         await transaction.get(publicRef);
 
@@ -392,6 +426,18 @@ export async function unpublishOwnProfessionalProfile(
       if (!userSnap.exists) {
         throw new Error('USER_NOT_FOUND');
       }
+
+      assertStartupAccountActivated(
+        uid,
+        identitySnap,
+        activationSnap,
+        userSnap,
+        {
+          email: authUser.email || '',
+          authCreationTime:
+            Date.parse(authUser.metadata.creationTime),
+        }
+      );
 
       if (
         !isGlobalAccountEligible(
@@ -469,6 +515,10 @@ export async function getOwnProfessionalPublicationStatus(
     .collection('users')
     .doc(uid);
 
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
+
   const publicRefs = PROFESSIONAL_ROLES.map(
     role => adminDb
       .collection(PROFESSIONAL_PROFILES_COLLECTION)
@@ -483,12 +533,27 @@ export async function getOwnProfessionalPublicationStatus(
       const userSnap =
         await transaction.get(userRef);
 
+      const activationSnap =
+        await transaction.get(activationRef);
+
       const publicSnaps =
         await transaction.getAll(...publicRefs);
 
       if (!userSnap.exists) {
         throw new Error('USER_NOT_FOUND');
       }
+
+      assertStartupAccountActivated(
+        uid,
+        identitySnap,
+        activationSnap,
+        userSnap,
+        {
+          email: authUser.email || '',
+          authCreationTime:
+            Date.parse(authUser.metadata.creationTime),
+        }
+      );
 
       const accountActive =
         isGlobalAccountEligible(

@@ -9,6 +9,7 @@ import type {
 import type {
   PortalAccessDecision,
   StartupProfessionalRole,
+  StartupActivationState,
 } from '@/lib/account-authorization';
 
 import type {
@@ -18,6 +19,7 @@ import type {
 export interface AccountAccessResponse {
   uid: string;
   status: AccountStatus | 'unprovisioned';
+  startupActivationStatus: StartupActivationState;
   emailVerified: boolean;
   profiles: AccountProfilePresence;
   startupRoles: StartupProfessionalRole[];
@@ -74,6 +76,50 @@ export async function fetchAccountAccess(
       account.portals.startup.allowed ||
       account.portals.event_organizer.allowed
     )
+  ) {
+    throw new Error('INVALID_ACCOUNT_ACCESS_RESPONSE');
+  }
+
+  if (
+    ![
+      'legacy',
+      'not_applicable',
+      'invalid',
+      'pending_email_verification',
+      'pending_phone_verification',
+      'activated',
+    ].includes(account.startupActivationStatus)
+  ) {
+    throw new Error('INVALID_ACCOUNT_ACCESS_RESPONSE');
+  }
+
+  const activationPending =
+    account.startupActivationStatus === 'pending_email_verification' ||
+    account.startupActivationStatus === 'pending_phone_verification';
+
+  if (
+    activationPending &&
+    (
+      account.status !== 'active' ||
+      account.isAdmin ||
+      account.portals.startup.allowed ||
+      account.portals.startup.reason !== 'ACCOUNT_ACTIVATION_REQUIRED'
+    )
+  ) {
+    throw new Error('INVALID_ACCOUNT_ACCESS_RESPONSE');
+  }
+
+  if (
+    account.portals.startup.reason === 'ACCOUNT_ACTIVATION_REQUIRED' &&
+    !activationPending
+  ) {
+    throw new Error('INVALID_ACCOUNT_ACCESS_RESPONSE');
+  }
+
+  if (
+    account.portals.startup.allowed &&
+    account.startupActivationStatus !== 'legacy' &&
+    account.startupActivationStatus !== 'activated'
   ) {
     throw new Error('INVALID_ACCOUNT_ACCESS_RESPONSE');
   }

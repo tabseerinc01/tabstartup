@@ -10,6 +10,15 @@ import {
 
 import { getFirebaseAdmin } from '@/firebase/admin';
 import type { UserRecord } from 'firebase-admin/auth';
+import type { DocumentSnapshot } from 'firebase-admin/firestore';
+
+import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+} from '@/lib/account-activation';
+
+import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
 import {
   readProfessionalPublicationSnapshots,
   prepareVerifiedProfessionalPublicationSync,
@@ -24,6 +33,46 @@ import {
 import {
   isGlobalAccountEligible,
 } from '@/services/account-suspension-guard.service';
+
+function isStartupActivationEligible(
+  uid: string,
+  identitySnap: DocumentSnapshot,
+  activationSnap: DocumentSnapshot,
+  startupSnap: DocumentSnapshot,
+  authUser: UserRecord | null
+): boolean {
+  if (!authUser || authUser.disabled || authUser.uid !== uid) {
+    return false;
+  }
+
+  try {
+    assertStartupAccountActivated(
+      uid,
+      identitySnap,
+      activationSnap,
+      startupSnap,
+      {
+        email: authUser.email || '',
+        authCreationTime:
+          Date.parse(authUser.metadata.creationTime),
+      }
+    );
+
+    return true;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      [
+        'ACCOUNT_ACTIVATION_REQUIRED',
+        'INVALID_ACCOUNT_ACTIVATION',
+      ].includes(error.message)
+    ) {
+      return false;
+    }
+
+    throw error;
+  }
+}
 
 async function readPublicationAuthState(
   uid: string
@@ -97,11 +146,22 @@ export async function syncPublicProfile(uid: string) {
 
     const data = userSnap.data();
 
+    const activationSnap = await transaction.get(
+      adminDb.collection(ACCOUNT_ACTIVATIONS_COLLECTION).doc(uid)
+    );
+
     const accountActive =
       authActive &&
       userSnap.exists &&
       resolveLegacyStartupStatus(uid, data) === 'active' &&
-      isGlobalAccountEligible(uid, identitySnap);
+      isGlobalAccountEligible(uid, identitySnap) &&
+      isStartupActivationEligible(
+        uid,
+        identitySnap,
+        activationSnap,
+        userSnap,
+        authUser
+      );
 
     const { emailVerified } =
       await readTransactionalEmailVerification({
@@ -320,10 +380,21 @@ export async function setUserProfessionalRole(
       updatedAt: new Date(),
     };
 
+    const activationSnap = await transaction.get(
+      adminDb.collection(ACCOUNT_ACTIVATIONS_COLLECTION).doc(uid)
+    );
+
     const accountActive =
       authActive &&
       resolveLegacyStartupStatus(uid, data) === 'active' &&
-      isGlobalAccountEligible(uid, identitySnap);
+      isGlobalAccountEligible(uid, identitySnap) &&
+      isStartupActivationEligible(
+        uid,
+        identitySnap,
+        activationSnap,
+        snapshot,
+        authUser
+      );
 
     // A newly enabled role must not inherit a stale
     // publication from a previous ownership state.

@@ -7,6 +7,16 @@ import type {
   EventOrganizerVerificationStatus,
 } from '@/lib/event-organizer-profile';
 
+import type {
+  AccountActivationStatus,
+} from '@/lib/account-activation';
+
+export type StartupActivationState =
+  | AccountActivationStatus
+  | 'legacy'
+  | 'not_applicable'
+  | 'invalid';
+
 export const STARTUP_PROFESSIONAL_ROLES = [
   'founder',
   'investor',
@@ -19,6 +29,8 @@ export type StartupProfessionalRole =
 export type AccountAccessDenialReason =
   | 'ACCOUNT_SUSPENDED'
   | 'ACCOUNT_UNPROVISIONED'
+  | 'ACCOUNT_ACTIVATION_REQUIRED'
+  | 'INVALID_ACCOUNT_ACTIVATION'
   | 'STARTUP_PROFILE_REQUIRED'
   | 'INVALID_STARTUP_PROFILE'
   | 'EVENT_ORGANIZER_PROFILE_REQUIRED'
@@ -33,6 +45,7 @@ export interface PortalAccessDecision {
 export interface AccountAuthorization {
   uid: string;
   identity: ResolvedAccountIdentity;
+  startupActivationStatus: StartupActivationState;
   startupRoles: StartupProfessionalRole[];
   isAdmin: boolean;
   eventOrganizerVerificationStatus:

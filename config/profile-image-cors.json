@@ -1,0 +1,12 @@
+[
+  {
+    "origin": [
+      "https://tabstartup.com",
+      "https://www.tabstartup.com",
+      "https://tabstartup-blue.vercel.app"
+    ],
+    "method": ["GET", "HEAD", "POST"],
+    "responseHeader": ["Content-Type", "ETag", "Location"],
+    "maxAgeSeconds": 3600
+  }
+]

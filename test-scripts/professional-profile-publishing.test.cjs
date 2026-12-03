@@ -300,10 +300,55 @@ function createHarness(options = {}) {
     },
   };
 
+  const activation = loadTS(
+    'src/lib/account-activation.ts'
+  );
+
+  const accountIdentity = loadTS(
+    'src/lib/account-identity.ts'
+  );
+
+  const accountIdentityService = loadTS(
+    'src/services/account-identity.service.ts',
+    {
+      'server-only': {},
+      '@/lib/legacy-startup-profile': legacy,
+      '@/lib/account-identity': accountIdentity,
+      '@/firebase/admin': {
+        getFirebaseAdmin: () => ({
+          adminDb,
+          adminAuth,
+        }),
+      },
+    }
+  );
+
+  const suspensionGuard = loadTS(
+    'src/services/account-suspension-guard.service.ts',
+    {
+      'server-only': {},
+      '@/lib/account-identity': accountIdentity,
+      '@/services/account-identity.service': accountIdentityService,
+    }
+  );
+
+  const activationGuard = loadTS(
+    'src/services/account-activation-guard.service.ts',
+    {
+      'server-only': {},
+      'firebase-admin/firestore': { Timestamp, FieldValue },
+      '@/lib/account-activation': activation,
+      '@/services/account-suspension-guard.service': suspensionGuard,
+    }
+  );
+
   const service = loadTS(
     'src/services/professional-profile-publishing.service.ts',
     {
       'server-only': {},
+      '@/lib/account-activation': activation,
+      '@/services/account-activation-guard.service': activationGuard,
+
 
       'firebase-admin/firestore': {
         Timestamp,
@@ -578,14 +623,16 @@ test('global suspension prevents publication', async () => {
     identity: { status: 'suspended' },
   });
 
-  const result =
-    await h.service.publishOwnProfessionalProfile(
+  await assert.rejects(
+    () => h.service.publishOwnProfessionalProfile(
       TOKEN,
       'founder'
-    );
+    ),
+    { message: 'USER_SUSPENDED' }
+  );
 
-  assert.equal(result.status, 'not_ready');
   assert.equal(h.calls.sets, 0);
+  assert.equal(h.calls.deletes, 0);
 });
 
 test('legacy suspended account cannot publish', async () => {

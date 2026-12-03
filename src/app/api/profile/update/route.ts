@@ -80,7 +80,9 @@ export async function POST(request: Request) {
       message === 'ACCOUNT_NOT_ACTIVE' ||
       message === 'USER_SUSPENDED' ||
       message === 'INVALID_STARTUP_PROFILE' ||
-      message === 'INVALID_ACCOUNT_IDENTITY'
+      message === 'INVALID_ACCOUNT_IDENTITY' ||
+      message === 'ACCOUNT_ACTIVATION_REQUIRED' ||
+      message === 'INVALID_ACCOUNT_ACTIVATION'
     ) {
       return NextResponse.json(
         { error: message },

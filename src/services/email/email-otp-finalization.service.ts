@@ -1,6 +1,20 @@
 import 'server-only';
 
 import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
+
+import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+  ACCOUNT_ACTIVATION_SCHEMA_VERSION,
+  resolveActivationStatus,
+} from '@/lib/account-activation';
+
+import {
+  getAccountActivationPolicy,
+} from '@/services/account-activation-policy.service';
+
+import {
   assertEmailOtpLifecycleFence,
 } from './email-otp-lifecycle-fence.service';
 
@@ -174,6 +188,10 @@ export async function finalizeEmailOtpVerification(
     )
     .doc(account.uid);
 
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(account.uid);
+
   const authorityRef = adminDb
     .collection(
       ACCOUNT_EMAIL_VERIFICATIONS_COLLECTION
@@ -187,11 +205,13 @@ export async function finalizeEmailOtpVerification(
         startupSnap,
         challengeSnap,
         authoritySnap,
+        activationSnap,
       ] = await transaction.getAll(
         identityRef,
         startupRef,
         challengeRef,
-        authorityRef
+        authorityRef,
+        activationRef
       );
 
       assertGlobalAccountNotSuspended(
@@ -379,8 +399,94 @@ export async function finalizeEmailOtpVerification(
         consumed
       );
 
-      // All Firestore reads are complete.
-      // Both writes commit or neither commits.
+      const identity = identitySnap.data();
+      const activation = activationSnap.data();
+      const startup = startupSnap.data();
+
+      const activationRequired =
+        identity?.activationRequired !== undefined ||
+        identity?.activationSchemaVersion !== undefined ||
+        startup?.activationRequired !== undefined ||
+        startup?.activationSchemaVersion !== undefined ||
+        activationSnap.exists;
+
+      if (activationRequired) {
+        const authCreationTime =
+          Date.parse(account.authAccountCreatedAt);
+
+        try {
+          assertStartupAccountActivated(
+            account.uid,
+            identitySnap,
+            activationSnap,
+            startupSnap,
+            {
+              email: account.email,
+              authCreationTime,
+            }
+          );
+        } catch (error) {
+          // Valid pending accounts may complete verification.
+          // Invalid activation records must fail closed.
+          if (
+            !(error instanceof Error) ||
+            error.message !== 'ACCOUNT_ACTIVATION_REQUIRED'
+          ) {
+            throw error;
+          }
+        }
+
+        if (
+          !identity ||
+          !startup ||
+          startup.uid !== account.uid ||
+          startup.activationRequired !== true ||
+          startup.activationSchemaVersion !==
+            ACCOUNT_ACTIVATION_SCHEMA_VERSION ||
+          identity.activationRequired !== true ||
+          identity.activationSchemaVersion !==
+            ACCOUNT_ACTIVATION_SCHEMA_VERSION ||
+          !activation ||
+          activation.uid !== account.uid ||
+          activation.email !== account.email ||
+          identity.email !== account.email ||
+          activation.schemaVersion !==
+            ACCOUNT_ACTIVATION_SCHEMA_VERSION ||
+          !Number.isFinite(authCreationTime) ||
+          activation.authCreationTime !== authCreationTime ||
+          ![
+            'pending_email_verification',
+            'pending_phone_verification',
+            'activated',
+          ].includes(activation.status) ||
+          !(activation.createdAt instanceof Timestamp) ||
+          activation.createdAt.toMillis() < authCreationTime ||
+          activation.createdAt.toMillis() > nowMs
+        ) {
+          throw new Error('INVALID_ACCOUNT_ACTIVATION');
+        }
+
+        if (activation.status !== 'activated') {
+          const policy = getAccountActivationPolicy();
+
+          const nextStatus = resolveActivationStatus(
+            true,
+            false,
+            policy
+          );
+
+          transaction.update(activationRef, {
+            status: nextStatus,
+            emailVerifiedAt: now,
+            activatedAt:
+              nextStatus === 'activated' ? now : null,
+            updatedAt: now,
+          });
+        }
+      }
+
+      // Verification authority, activation and challenge
+      // consumption commit atomically.
       transaction.set(
         authorityRef,
         verification

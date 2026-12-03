@@ -1,6 +1,7 @@
 
 'use client';
 
+import { PhoneVerificationCard } from '@/components/account/phone-verification-card';
 import { mutateOwnProfile } from '@/lib/profile-mutation-client';
 import { EmailVerificationCard } from '@/components/account/email-verification-card';
 
@@ -13,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
-import { useUser, useFirestore, useStorage, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { Loader2, Plus, Trash2, Linkedin, Globe, Camera, Upload, ShieldCheck, Zap, Users, ImageIcon } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -47,7 +48,7 @@ function ProfileEditor({
 }) {
   const { toast } = useToast();
   const firestore = useFirestore();
-  const storage = useStorage();
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
@@ -241,7 +242,7 @@ function ProfileEditor({
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, isCover = false) => {
     const file = e.target.files?.[0];
-    if (!file || !user || !storage || !firestore) return;
+    if (!file || !user || !firestore) return;
 
     const { error } = validateImage(file);
     if (error) {
@@ -255,7 +256,7 @@ function ProfileEditor({
     setUploadProgress(0);
 
     try {
-      const downloadURL = await uploadProfileImage(storage, user.uid, file, (progress) => {
+      const downloadURL = await uploadProfileImage(user, file, (progress) => {
         if (mountedRef.current) setUploadProgress(progress);
       });
 
@@ -433,6 +434,8 @@ function ProfileEditor({
         user={user}
         onVerificationChange={onVerificationChange}
       />
+
+      {user && <PhoneVerificationCard user={user} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">

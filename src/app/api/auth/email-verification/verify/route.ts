@@ -11,6 +11,10 @@ import {
 } from '@/services/email/account-email-verification.service';
 
 import {
+  recoverVerifiedAccountActivation,
+} from '@/services/account-activation-recovery.service';
+
+import {
   otpApiResponse,
   otpApiError,
   requireOtpApiToken,
@@ -34,6 +38,10 @@ async function verifiedResponse(
       success: false,
       status: 'verification_unavailable',
     }, 409);
+  }
+
+  if (verification.source === 'tabstartup_otp') {
+    await recoverVerifiedAccountActivation(idToken);
   }
 
   return otpApiResponse({
@@ -63,12 +71,10 @@ export async function POST(
       await resolveOwnEmailVerification(idToken);
 
     if (current.emailVerified) {
-      return otpApiResponse({
-        success: true,
-        status: 'already_verified',
-        emailVerified: true,
-        source: current.source,
-      });
+      return await verifiedResponse(
+        idToken,
+        'already_verified'
+      );
     }
 
     if (

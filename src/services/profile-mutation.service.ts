@@ -25,6 +25,14 @@ import {
 import { buildPublicProfile } from '@/lib/public-profile';
 
 import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+} from '@/lib/account-activation';
+
+import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
+
+import {
   readProfessionalPublicationSnapshots,
   prepareVerifiedProfessionalPublicationSync,
   applyProfessionalPublicationSync,
@@ -70,11 +78,18 @@ export async function updateOwnProfile(
 
   const userRef = adminDb.collection('users').doc(uid);
 
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
+
   return adminDb.runTransaction(async transaction => {
     const identitySnap =
       await transaction.get(identityRef);
 
     const userSnap = await transaction.get(userRef);
+
+    const activationSnap =
+      await transaction.get(activationRef);
 
     const professionalPublications =
       await readProfessionalPublicationSnapshots(
@@ -106,6 +121,18 @@ export async function updateOwnProfile(
     ) {
       throw new Error('INVALID_STARTUP_PROFILE');
     }
+
+    assertStartupAccountActivated(
+      uid,
+      identitySnap,
+      activationSnap,
+      userSnap,
+      {
+        email: authUser.email || '',
+        authCreationTime:
+          Date.parse(authUser.metadata.creationTime),
+      }
+    );
 
     // Validate newly assigned image references.
     // Preserve unchanged legacy references and
@@ -259,11 +286,18 @@ export async function activateOwnProfessionalRole(
 
   const userRef = adminDb.collection('users').doc(uid);
 
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
+
   return adminDb.runTransaction(async transaction => {
     const identitySnap =
       await transaction.get(identityRef);
 
     const userSnap = await transaction.get(userRef);
+
+    const activationSnap =
+      await transaction.get(activationRef);
 
     const professionalPublications =
       await readProfessionalPublicationSnapshots(
@@ -295,6 +329,18 @@ export async function activateOwnProfessionalRole(
     ) {
       throw new Error('INVALID_STARTUP_PROFILE');
     }
+
+    assertStartupAccountActivated(
+      uid,
+      identitySnap,
+      activationSnap,
+      userSnap,
+      {
+        email: authUser.email || '',
+        authCreationTime:
+          Date.parse(authUser.metadata.creationTime),
+      }
+    );
 
     const existingRoles = Array.isArray(current.roles)
       ? current.roles.filter(

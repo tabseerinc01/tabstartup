@@ -1,3 +1,5 @@
+import { normalizePhoneNumber } from './phone-number';
+
 const SIGNUP_ROLES = ['founder', 'investor', 'mentor'] as const;
 
 export type SignupRole = typeof SIGNUP_ROLES[number];
@@ -5,6 +7,7 @@ export type SignupRole = typeof SIGNUP_ROLES[number];
 export interface ValidatedSignup {
   fullName: string;
   email: string;
+  phoneNumber: string;
   password: string;
   role: SignupRole;
   referralCode: string | null;
@@ -20,6 +23,7 @@ export function validateSignup(input: unknown): ValidatedSignup {
   const allowedFields = [
     'fullName',
     'email',
+    'phoneNumber',
     'password',
     'role',
     'referralCode'
@@ -34,6 +38,8 @@ export function validateSignup(input: unknown): ValidatedSignup {
 
   const email =
     typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+
+  const phoneNumber = normalizePhoneNumber(data.phoneNumber);
 
   const password =
     typeof data.password === 'string' ? data.password : '';
@@ -81,6 +87,7 @@ export function validateSignup(input: unknown): ValidatedSignup {
   return {
     fullName,
     email,
+    phoneNumber,
     password,
     role,
     referralCode

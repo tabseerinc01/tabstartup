@@ -132,7 +132,14 @@ export async function POST(request: Request) {
       return respond({ error: message }, 400);
     }
 
-    if (message === 'PORTAL_ACCESS_DENIED') {
+    if ([
+      'PORTAL_ACCESS_DENIED',
+      'ACCOUNT_ACTIVATION_REQUIRED',
+      'INVALID_ACCOUNT_ACTIVATION',
+      'USER_SUSPENDED',
+      'INVALID_ACCOUNT_IDENTITY',
+      'INVALID_ACCOUNT_UID',
+    ].includes(message)) {
       return respond({ error: message }, 403);
     }
 

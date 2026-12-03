@@ -85,6 +85,7 @@ export async function POST(request: Request) {
     const result = await createSignupProfile(account.uid, {
       fullName: input.fullName,
       email: input.email,
+      phoneNumber: input.phoneNumber,
       role: input.role,
       referralCode: input.referralCode
     });

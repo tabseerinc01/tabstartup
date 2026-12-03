@@ -41,6 +41,7 @@ export type TransactionEmailVerificationInput = {
   uid: string;
   authUser: UserRecord | null;
   accountActive: boolean;
+  requiresCustomEmailVerification?: boolean;
 };
 
 export type TransactionEmailVerificationResult =
@@ -130,6 +131,9 @@ export async function readTransactionalEmailVerification(
       authUser: input.authUser,
 
       accountActive: input.accountActive,
+
+      requiresCustomEmailVerification:
+        input.requiresCustomEmailVerification === true,
 
       authorityRecord:
         authoritySnap.exists

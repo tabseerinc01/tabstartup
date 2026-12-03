@@ -3,6 +3,14 @@ import 'server-only';
 import { getFirebaseAdmin } from '@/firebase/admin';
 
 import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+} from '@/lib/account-activation';
+
+import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
+
+import {
   ACCOUNT_IDENTITIES_COLLECTION,
 } from '@/lib/account-identity';
 
@@ -108,6 +116,12 @@ export async function getRelationshipIdentities(
     throw new Error('UNAUTHENTICATED');
   }
 
+  const authUser = await adminAuth.getUser(uid);
+
+  if (authUser.uid !== uid || authUser.disabled) {
+    throw new Error('PORTAL_ACCESS_DENIED');
+  }
+
   return adminDb.runTransaction(
     async transaction => {
       const identityRef = adminDb
@@ -118,10 +132,15 @@ export async function getRelationshipIdentities(
         .collection('users')
         .doc(uid);
 
-      const [identitySnap, userSnap] =
+      const activationRef = adminDb
+        .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+        .doc(uid);
+
+      const [identitySnap, userSnap, activationSnap] =
         await transaction.getAll(
           identityRef,
-          userRef
+          userRef,
+          activationRef
         );
 
       if (
@@ -130,6 +149,18 @@ export async function getRelationshipIdentities(
       ) {
         throw new Error('PORTAL_ACCESS_DENIED');
       }
+
+      assertStartupAccountActivated(
+        uid,
+        identitySnap,
+        activationSnap,
+        userSnap,
+        {
+          email: authUser.email || '',
+          authCreationTime:
+            Date.parse(authUser.metadata.creationTime),
+        }
+      );
 
       const results: RelationshipIdentityResult[] = [];
 
@@ -266,13 +297,16 @@ export async function getRelationshipIdentities(
               role: null,
             });
 
-          const [targetIdentity, targetUser] =
+          const [targetIdentity, targetUser, targetActivation] =
             await transaction.getAll(
               adminDb
                 .collection(ACCOUNT_IDENTITIES_COLLECTION)
                 .doc(participant.uid),
               adminDb
                 .collection('users')
+                .doc(participant.uid),
+              adminDb
+                .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
                 .doc(participant.uid)
             );
 
@@ -290,6 +324,70 @@ export async function getRelationshipIdentities(
           ) {
             identities.push(unavailable);
             continue;
+          }
+
+          const targetIdentityData = targetIdentity.data();
+
+          const hasActivationEvidence =
+            targetActivation.exists ||
+            targetIdentityData?.activationRequired !== undefined ||
+            targetIdentityData?.activationSchemaVersion !== undefined ||
+            targetData?.activationRequired !== undefined ||
+            targetData?.activationSchemaVersion !== undefined;
+
+          try {
+            const targetAuthUser = hasActivationEvidence
+              ? await adminAuth.getUser(participant.uid)
+              : null;
+
+            if (
+              targetAuthUser &&
+              (
+                targetAuthUser.disabled ||
+                targetAuthUser.uid !== participant.uid
+              )
+            ) {
+              identities.push(unavailable);
+              continue;
+            }
+
+            assertStartupAccountActivated(
+              participant.uid,
+              targetIdentity,
+              targetActivation,
+              targetUser,
+              {
+                email: targetAuthUser?.email || '',
+                authCreationTime: targetAuthUser
+                  ? Date.parse(targetAuthUser.metadata.creationTime)
+                  : NaN,
+              }
+            );
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : '';
+
+            const code =
+              typeof error === 'object' &&
+              error !== null &&
+              'code' in error
+                ? error.code
+                : undefined;
+
+            if (
+              [
+                'ACCOUNT_ACTIVATION_REQUIRED',
+                'INVALID_ACCOUNT_ACTIVATION',
+                'USER_SUSPENDED',
+                'INVALID_ACCOUNT_IDENTITY',
+              ].includes(message) ||
+              code === 'auth/user-not-found'
+            ) {
+              identities.push(unavailable);
+              continue;
+            }
+
+            throw error;
           }
 
           const ownedRoles =

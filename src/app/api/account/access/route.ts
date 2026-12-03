@@ -39,6 +39,8 @@ export async function GET(request: Request) {
       {
         uid: account.uid,
         status: account.identity.status,
+        startupActivationStatus:
+          account.startupActivationStatus,
         emailVerified: account.emailVerified,
         profiles: account.identity.profiles,
         startupRoles: account.startupRoles,

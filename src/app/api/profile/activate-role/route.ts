@@ -81,6 +81,8 @@ export async function POST(request: Request) {
       USER_SUSPENDED: 403,
       INVALID_STARTUP_PROFILE: 403,
       INVALID_ACCOUNT_IDENTITY: 403,
+      ACCOUNT_ACTIVATION_REQUIRED: 403,
+      INVALID_ACCOUNT_ACTIVATION: 403,
     };
 
     if (Object.prototype.hasOwnProperty.call(statuses, message)) {

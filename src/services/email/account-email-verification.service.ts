@@ -104,6 +104,7 @@ export function evaluateEffectiveEmailVerification(
     accountActive: boolean;
     authorityRecord: unknown;
     nowMs: number;
+    requiresCustomEmailVerification?: boolean;
   }
 ): EffectiveEmailVerification {
   assertValidAccountUid(input.uid);
@@ -142,7 +143,10 @@ export function evaluateEffectiveEmailVerification(
   // Preserve native Firebase verification for
   // existing users. Custom verification does
   // not modify this native Auth property.
-  if (input.authUser.emailVerified === true) {
+  if (
+    input.authUser.emailVerified === true &&
+    input.requiresCustomEmailVerification !== true
+  ) {
     return {
       emailVerified: true,
 
@@ -261,7 +265,10 @@ export async function resolveEffectiveEmailVerification(
         authUser.metadata.creationTime
       ) !== expectedAccount.authAccountCreatedAt ||
       authUser.emailVerified !==
-        expectedAccount.emailVerified
+        (
+          expectedAccount.nativeEmailVerified ??
+          expectedAccount.emailVerified
+        )
     ) {
       return unverified('binding_mismatch');
     }
@@ -329,6 +336,9 @@ export async function resolveEffectiveEmailVerification(
 
         accountActive: true,
 
+        requiresCustomEmailVerification:
+          expectedAccount?.requiresCustomEmailVerification === true,
+
         authorityRecord:
           authoritySnap.exists
             ? authoritySnap.data()
@@ -380,7 +390,13 @@ export async function resolveOwnEmailVerification(
     before.lifecycleFence !==
       after.lifecycleFence ||
 
-    before.emailVerified !== after.emailVerified
+    before.emailVerified !== after.emailVerified ||
+
+    before.nativeEmailVerified !==
+      after.nativeEmailVerified ||
+
+    before.requiresCustomEmailVerification !==
+      after.requiresCustomEmailVerification
   ) {
     return unverified('binding_mismatch');
   }

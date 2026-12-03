@@ -38,6 +38,10 @@ export interface EmailOtpAccount {
   lifecycleFence: EmailOtpLifecycleFence;
 
   emailVerified: boolean;
+
+  nativeEmailVerified?: boolean;
+
+  requiresCustomEmailVerification?: boolean;
 }
 
 /**
@@ -122,6 +126,8 @@ export async function requireEmailOtpAccount(
 
   if (
     !account.portals.startup.allowed &&
+    account.portals.startup.reason !==
+      'ACCOUNT_ACTIVATION_REQUIRED' &&
     !account.portals.event_organizer.allowed
   ) {
     throw new Error('EMAIL_OTP_ACCOUNT_NOT_ELIGIBLE');
@@ -142,8 +148,14 @@ export async function requireEmailOtpAccount(
       identitySnap
     );
 
+  const requiresCustomEmailVerification =
+    account.portals.startup.reason ===
+      'ACCOUNT_ACTIVATION_REQUIRED';
+
   return {
     uid: authUser.uid,
+
+    requiresCustomEmailVerification,
 
     lifecycleFence,
 
@@ -156,7 +168,11 @@ export async function requireEmailOtpAccount(
         authUser.metadata.creationTime
       ),
 
+    nativeEmailVerified:
+      authUser.emailVerified === true,
+
     emailVerified:
+      !requiresCustomEmailVerification &&
       authUser.emailVerified === true,
   };
 }

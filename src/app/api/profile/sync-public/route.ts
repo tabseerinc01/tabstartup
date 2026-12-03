@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getFirebaseAdmin } from '@/firebase/admin';
+import {
+  requirePortalAccess,
+} from '@/services/account-authorization.service';
 import { syncPublicProfile } from '@/services/public-profile.service';
 
 export const runtime = 'nodejs';
@@ -25,18 +27,39 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { adminAuth } = getFirebaseAdmin();
-
     let uid: string;
 
     try {
-      const decoded = await adminAuth.verifyIdToken(token, true);
-      uid = decoded.uid;
-    } catch {
-      return NextResponse.json(
-        { error: 'Invalid or expired authentication' },
-        { status: 401 }
-      );
+      const account = await requirePortalAccess(token, 'startup');
+      uid = account.uid;
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : '';
+
+      if (message === 'UNAUTHENTICATED') {
+        return NextResponse.json(
+          { error: 'UNAUTHORIZED' },
+          { status: 401 }
+        );
+      }
+
+      if ([
+        'ACCOUNT_ACTIVATION_REQUIRED',
+        'INVALID_ACCOUNT_ACTIVATION',
+        'ACCOUNT_SUSPENDED',
+        'ACCOUNT_UNPROVISIONED',
+        'STARTUP_PROFILE_REQUIRED',
+        'INVALID_STARTUP_PROFILE',
+        'INVALID_ACCOUNT_IDENTITY',
+        'PORTAL_ACCESS_DENIED',
+      ].includes(message)) {
+        return NextResponse.json(
+          { error: message },
+          { status: 403 }
+        );
+      }
+
+      throw error;
     }
 
     const result = await syncPublicProfile(uid);

@@ -76,8 +76,8 @@ async function main() {
 
     const path = base + '1760000000001.jpg';
 
-    await check('owner can create JPEG', async () => {
-      await assertSucceeds(
+    await check('owner direct JPEG upload denied', async () => {
+      await assertFails(
         uploadBytes(
           ref(owner, path),
           bytes,
@@ -86,8 +86,8 @@ async function main() {
       );
     });
 
-    await check('owner can create PNG', async () => {
-      await assertSucceeds(
+    await check('owner direct PNG upload denied', async () => {
+      await assertFails(
         uploadBytes(
           ref(owner, base + '1760000000002.png'),
           bytes,
@@ -96,8 +96,8 @@ async function main() {
       );
     });
 
-    await check('owner can create WebP', async () => {
-      await assertSucceeds(
+    await check('owner direct WebP upload denied', async () => {
+      await assertFails(
         uploadBytes(
           ref(owner, base + '1760000000003.webp'),
           bytes,
@@ -189,6 +189,14 @@ async function main() {
       );
     });
 
+    await env.withSecurityRulesDisabled(async ctx => {
+      await uploadBytes(
+        ref(ctx.storage(), path),
+        bytes,
+        metadata
+      );
+    });
+
     await check('owner overwrite denied', async () => {
       await assertFails(
         uploadBytes(
@@ -268,7 +276,24 @@ async function main() {
       );
     });
 
-    assert.equal(passed, 20);
+    for (const [name, client] of [
+      ['owner', owner],
+      ['other', other],
+      ['guest', guest],
+    ]) {
+      const staging = ref(
+        client,
+        'profile-image-staging/test-upload.jpg'
+      );
+
+      await check(name + ' staging upload denied', async () => {
+        await assertFails(
+          uploadBytes(staging, bytes, metadata)
+        );
+      });
+    }
+
+    assert.equal(passed, 23);
 
     console.log('TOTAL PASSED:', passed);
   } finally {

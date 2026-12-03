@@ -12,10 +12,10 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Logo } from '@/components/logo';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth, useUser, useFirestore } from '@/firebase';
+import { useAuth, useUser } from '@/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import { Loader2 } from 'lucide-react';
+import { normalizePhoneNumber } from '@/lib/phone-number';
 
 import {
   fetchAccountAccess,
@@ -31,7 +31,6 @@ function SignupForm() {
   const router = useRouter();
   const { toast } = useToast();
   const auth = useAuth();
-  const firestore = useFirestore();
   const { user, isUserLoading } = useUser();
   
   const roleParam = searchParams.get('role');
@@ -41,6 +40,7 @@ function SignupForm() {
   const refCode = searchParams.get('ref')?.toUpperCase();
   
   const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState(roleParam || 'founder');
@@ -73,7 +73,7 @@ function SignupForm() {
 
     void verifyProfile();
     return () => { cancelled = true; };
-  }, [user, isUserLoading, firestore, router, returnTo]);
+  }, [user, isUserLoading, router, returnTo]);
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +84,7 @@ function SignupForm() {
     setIsSubmitting(true);
 
     try {
+      const normalizedPhone = normalizePhoneNumber(phoneNumber);
       const response = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: {
@@ -93,6 +94,7 @@ function SignupForm() {
         body: JSON.stringify({
           fullName: name,
           email,
+          phoneNumber: normalizedPhone,
           password,
           role,
           referralCode: refCode || null
@@ -115,19 +117,26 @@ function SignupForm() {
         throw new Error('SIGNUP_IDENTITY_MISMATCH');
       }
 
-      const savedProfile = await getDoc(
-        doc(firestore, 'users', credential.user.uid)
-      );
-
-      if (!savedProfile.exists()) {
-        throw new Error('RECOVERY_VERIFICATION_REQUIRED');
-      }
-
       const account = await fetchAccountAccess(
         credential.user
       );
 
-      if (!account.portals.startup.allowed) {
+      const activationPending =
+        account.status === 'active' &&
+        account.profiles.hasStartupProfile &&
+        account.portals.startup.reason ===
+          'ACCOUNT_ACTIVATION_REQUIRED' &&
+        (
+          account.startupActivationStatus ===
+            'pending_email_verification' ||
+          account.startupActivationStatus ===
+            'pending_phone_verification'
+        );
+
+      if (
+        !account.portals.startup.allowed &&
+        !activationPending
+      ) {
         throw new Error(
           'RECOVERY_VERIFICATION_REQUIRED'
         );
@@ -141,7 +150,9 @@ function SignupForm() {
 
       toast({
         title: 'Account created!',
-        description: 'Welcome to the TabStartup ecosystem.'
+        description: activationPending
+          ? 'Verify your email to activate your account.'
+          : 'Welcome to the TabStartup ecosystem.'
       });
 
       router.replace(destination);
@@ -164,6 +175,8 @@ function SignupForm() {
         message = 'An account already exists. Please sign in or contact support if your profile is incomplete.';
       } else if (code === 'RECOVERY_VERIFICATION_REQUIRED') {
         message = 'Your registration requires secure verification. Please contact TabStartup support.';
+      } else if (code === 'INVALID_PHONE_NUMBER') {
+        message = 'Please enter a valid phone number including your country code.';
       } else if (code === 'INVALID_SIGNUP_INPUT') {
         message = 'Please check your registration details and try again.';
       } else if (code === 'SIGNUP_IDENTITY_MISMATCH') {
@@ -221,6 +234,24 @@ function SignupForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="phoneNumber">Phone Number</Label>
+              <Input
+                id="phoneNumber"
+                name="phoneNumber"
+                type="tel"
+                autoComplete="tel"
+                placeholder="+880 1712 345678"
+                required
+                maxLength={40}
+                className="rounded-xl h-11"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Include your international country code.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>

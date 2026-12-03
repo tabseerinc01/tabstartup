@@ -3,6 +3,8 @@ import 'server-only';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getFirebaseAdmin } from '@/firebase/admin';
 import { ACCOUNT_IDENTITIES_COLLECTION } from '@/lib/account-identity';
+import { ACCOUNT_ACTIVATIONS_COLLECTION } from '@/lib/account-activation';
+import { assertStartupAccountActivated } from '@/services/account-activation-guard.service';
 import { requirePortalAccess } from '@/services/account-authorization.service';
 import { isGlobalAccountEligible } from '@/services/account-suspension-guard.service';
 import { readTransactionalEmailVerification } from '@/services/email/email-verification-transaction.service';
@@ -26,11 +28,15 @@ export async function publishOwnStartup(idToken: string) {
 
   const identityRef = adminDb.collection(ACCOUNT_IDENTITIES_COLLECTION).doc(uid);
   const userRef = adminDb.collection('users').doc(uid);
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
   const startupRef = adminDb.collection('startups').doc(uid);
 
   return adminDb.runTransaction(async transaction => {
     const identitySnap = await transaction.get(identityRef);
     const userSnap = await transaction.get(userRef);
+    const activationSnap = await transaction.get(activationRef);
     const startupSnap = await transaction.get(startupRef);
 
     if (!userSnap.exists) {
@@ -46,6 +52,18 @@ export async function publishOwnStartup(idToken: string) {
     if (startup.ownerUid !== uid) {
       throw new Error('STARTUP_OWNER_MISMATCH');
     }
+
+    assertStartupAccountActivated(
+      uid,
+      identitySnap,
+      activationSnap,
+      userSnap,
+      {
+        email: authUser.email || '',
+        authCreationTime:
+          Date.parse(authUser.metadata.creationTime),
+      }
+    );
 
     const accountActive = isGlobalAccountEligible(uid, identitySnap);
 

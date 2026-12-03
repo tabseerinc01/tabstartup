@@ -11,6 +11,11 @@ import {
   usePortalAccess,
 } from '@/hooks/use-portal-access';
 
+import {
+  sanitizeAccountReturnTo,
+  resolveAccountLoginDestination,
+} from '@/lib/safe-account-redirect';
+
 export default function DashboardLayout({
   children,
 }: {
@@ -25,11 +30,47 @@ export default function DashboardLayout({
     'startup'
   );
 
+  const activationPending =
+    access.status === 'denied' &&
+    access.account?.status === 'active' &&
+    access.account.portals.startup.reason ===
+      'ACCOUNT_ACTIVATION_REQUIRED' &&
+    (
+      access.account.startupActivationStatus ===
+        'pending_email_verification' ||
+      access.account.startupActivationStatus ===
+        'pending_phone_verification'
+    );
+
   useEffect(() => {
-    if (!isUserLoading && !user) {
+    if (isUserLoading) return;
+
+    if (!user) {
       router.replace('/login');
+      return;
     }
-  }, [user, isUserLoading, router]);
+
+    if (activationPending && access.account) {
+      const returnTo = sanitizeAccountReturnTo(
+        window.location.pathname +
+        window.location.search +
+        window.location.hash
+      );
+
+      router.replace(
+        resolveAccountLoginDestination(
+          access.account,
+          returnTo
+        ) || '/signup/verification'
+      );
+    }
+  }, [
+    user,
+    isUserLoading,
+    activationPending,
+    access.account,
+    router,
+  ]);
 
   if (isUserLoading) {
     return (
@@ -43,7 +84,10 @@ export default function DashboardLayout({
     return null;
   }
 
-  if (access.status === 'loading') {
+  if (
+    access.status === 'loading' ||
+    activationPending
+  ) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">

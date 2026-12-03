@@ -53,9 +53,95 @@ service cloud.firestore {
         ).hasAny(['founder', 'investor', 'mentor']);
     }
 
+    // Startup activation authority.
+    // Legacy accounts remain compatible only when no
+    // activation markers or activation record exist.
+
+    function hasActivationMarker(data) {
+      return data.keys().hasAny([
+        'activationRequired',
+        'activationSchemaVersion'
+      ]);
+    }
+
+    function validActivatedStartup(uid, identity, user, activation) {
+      return identity.uid == uid
+        && identity.schemaVersion == 1
+        && identity.status == 'active'
+        && user.uid == uid
+        && user.get('status', 'active') == 'active'
+        && identity.activationRequired == true
+        && identity.activationSchemaVersion == 1
+        && user.activationRequired == true
+        && user.activationSchemaVersion == 1
+        && activation.uid == uid
+        && activation.schemaVersion == 1
+        && activation.status == 'activated'
+        && activation.email is string
+        && activation.email.size() > 0
+        && activation.email == identity.email
+        && activation.authCreationTime is number
+        && activation.authCreationTime > 0
+        && activation.createdAt is timestamp
+        && activation.emailVerifiedAt is timestamp
+        && activation.activatedAt is timestamp
+        && activation.updatedAt is timestamp
+        && activation.emailVerifiedAt >= activation.createdAt
+        && activation.activatedAt >= activation.emailVerifiedAt
+        && activation.updatedAt >= activation.activatedAt
+        && activation.updatedAt <= request.time
+        && (
+          activation.get('phoneVerifiedAt', null) == null
+          || (
+            activation.phoneVerifiedAt is timestamp
+            && activation.phoneVerifiedAt >= activation.createdAt
+            && activation.phoneVerifiedAt <= activation.updatedAt
+          )
+        );
+    }
+
+    function accountIdentityData(uid) {
+      let path = /databases/$(database)/documents/accountIdentities/$(uid);
+      let snapshot = get(path);
+      return snapshot == null ? {} : snapshot.data;
+    }
+
+    function activationAllowed(uid, identity, user) {
+      let path = /databases/$(database)/documents/accountActivations/$(uid);
+
+      let snapshot = get(path);
+
+      return snapshot == null
+        ? !hasActivationMarker(identity)
+          && !hasActivationMarker(user)
+        : activatedRecordAllowed(uid, identity, user, snapshot.data);
+    }
+
+    function activatedRecordAllowed(uid, identity, user, activation) {
+      return validActivatedStartup(uid, identity, user, activation)
+        && (
+          !isSignedIn()
+          || request.auth.uid != uid
+          || request.auth.token.get('email', '') == activation.email
+        );
+    }
+
+    function hasStartupActivation(uid) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      let snapshot = get(path);
+      let user = snapshot == null ? {} : snapshot.data;
+      return activationAllowed(uid, accountIdentityData(uid), user);
+    }
+
+    function hasAuthenticatedStartupActivation() {
+      return isSignedIn()
+        && hasStartupActivation(request.auth.uid);
+    }
+
     function hasStartupAccess() {
-      return isAccountActive()
-        && hasStartupProfile();
+      return isSignedIn()
+        && eligibleProfessionalRoles(request.auth.uid)
+          .hasAny(['founder', 'investor', 'mentor']);
     }
 
     function hasFounderAccess() {
@@ -69,13 +155,17 @@ service cloud.firestore {
 
     function eligibleProfessionalRoles(uid) {
       let user = get(/databases/$(database)/documents/users/$(uid)).data;
-      let path = /databases/$(database)/documents/accountIdentities/$(uid);
+      let identityPath = /databases/$(database)/documents/accountIdentities/$(uid);
+      let identitySnapshot = get(identityPath);
+      let identityExists = identitySnapshot != null;
+      let identity = identityExists ? identitySnapshot.data : {};
       let roles = user.get('roles', [user.get('role', '')]);
 
       return user.get('uid', uid) == uid
         && user.get('status', 'active') == 'active'
         && roles is list
-        && (!exists(path) || validProfessionalIdentity(get(path).data, uid))
+        && (!identityExists || validProfessionalIdentity(identity, uid))
+        && activationAllowed(uid, identity, user)
         ? roles : [];
     }
 
@@ -111,20 +201,31 @@ service cloud.firestore {
           .size() > 0;
     }
 
-    function isHardcodedAdmin() {
-      return isAccountActive() && (
-        request.auth.uid == 'T2JnkPYdsoZGO8krUqcP3T5bvg62' ||
-        (request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', '') == 'shahmubaruk05@gmail.com')
+    function hasHardcodedAdminCredentials() {
+      return request.auth.uid == 'T2JnkPYdsoZGO8krUqcP3T5bvg62' ||
+        (request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', '') == 'shahmubaruk05@gmail.com');
+    }
+
+    function hasStoredAdminRole() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(path) && (
+        get(path).data.get('role', 'user') in ['admin', 'super_admin']
+        || get(path).data.get('roles', []).hasAny(['admin', 'super_admin'])
       );
     }
 
+    function isHardcodedAdmin() {
+      return isSignedIn()
+        && hasHardcodedAdminCredentials()
+        && isAccountActive()
+        && hasAuthenticatedStartupActivation();
+    }
+
     function isAdmin() {
-      return isHardcodedAdmin() || (
-        isAccountActive() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'super_admin'] ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('roles', []).hasAny(['admin', 'super_admin'])
-        )
-      );
+      return isSignedIn()
+        && (hasHardcodedAdminCredentials() || hasStoredAdminRole())
+        && isAccountActive()
+        && hasAuthenticatedStartupActivation();
     }
 
     function isOwner(userId) {
@@ -189,6 +290,32 @@ service cloud.firestore {
     // Global Account Identity.
     // Trusted server-side access only.
     match /accountIdentities/{userId} {
+      allow read, write: if false;
+    }
+
+    // Private server-managed account activation authority.
+    match /accountActivations/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /accountPhoneOtpChallenges/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /accountPhoneVerifications/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /accountPhoneOtpRateLimits/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Server-owned profile image upload records.
+    match /profileImageUploads/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /profileImageUploadRateLimits/{document=**} {
       allow read, write: if false;
     }
 
@@ -413,7 +540,7 @@ service cloud.firestore {
           || resource.data.get('investorUid', '') == request.auth.uid
         ));
 
-      allow create: if hasStartupAccess()
+      allow create: if isSignedIn()
         && hasPublishedProfessionalRole(request.auth.uid, 'founder')
         && hasPublishedProfessionalRole(request.resource.data.investorUid, 'investor')
         && request.resource.data.keys().hasOnly([
@@ -492,7 +619,7 @@ service cloud.firestore {
           resource.data.get('mentorUid', '') == request.auth.uid
         ));
 
-      allow create: if hasStartupAccess()
+      allow create: if isSignedIn()
         && hasPublishedProfessionalRole(request.auth.uid, 'founder')
         && hasPublishedProfessionalRole(request.resource.data.mentorUid, 'mentor')
         && request.resource.data.keys().hasAll([
@@ -539,7 +666,7 @@ service cloud.firestore {
 
     match /activeMentorships/{mentorshipId} {
       allow read: if isHardcodedAdmin() || (hasStartupAccess() && (resource.data.get('mentorUid', '') == request.auth.uid || resource.data.get('founderUid', '') == request.auth.uid));
-      allow create: if hasStartupAccess()
+      allow create: if isSignedIn()
         && hasPublishedProfessionalRole(request.auth.uid, 'mentor')
         && hasPublishedProfessionalRole(request.resource.data.founderUid, 'founder')
         && mentorshipId == "mentorship_" + request.resource.data.requestId
@@ -746,7 +873,7 @@ service cloud.firestore {
         )
       );
       allow list: if isHardcodedAdmin() || (hasStartupAccess() && (resource.data.get('senderUid', '') == request.auth.uid || resource.data.get('recipientUid', '') == request.auth.uid));
-      allow create: if hasStartupAccess()
+      allow create: if isSignedIn()
         && hasPublishedProfessionalRole(request.auth.uid, 'founder')
         && hasPublishedProfessionalRole(
           request.resource.data.recipientUid, 'investor'
@@ -1020,11 +1147,9 @@ service cloud.firestore {
       allow list: if hasStartupAccess() && resource.data.get('recipientUid', '') == request.auth.uid;
       allow get: if isAdmin() || (hasStartupAccess() && resource.data.recipientUid == request.auth.uid);
       allow create: if (
-          hasStartupAccess() ||
-          (
-            isAdmin() &&
-            request.resource.data.type == "moderation"
-          )
+          request.resource.data.type == "moderation"
+            ? isAdmin()
+            : hasStartupAccess()
         )
         && request.resource.data.keys().hasAll([
           "recipientUid", "actorUid", "type", "title",
@@ -1042,7 +1167,6 @@ service cloud.firestore {
           "message", "cofounder_interest", "investor_interest",
           "rejection", "moderation", "venture_pitch"
         ]
-        && (request.resource.data.type != "moderation" || isAdmin())
         && request.resource.data.title is string
         && request.resource.data.message is string
         && request.resource.data.get("targetId", "") is string

@@ -45,8 +45,10 @@ function formatCountdown(seconds: number) {
 function VerificationCardContent({
   user,
   onVerificationChange,
+  mode,
 }: {
   user: User;
+  mode: 'profile' | 'activation';
   onVerificationChange?: (verified: boolean | null) => void;
 }) {
   const verification =
@@ -104,9 +106,9 @@ function VerificationCardContent({
         </div>
 
         <CardDescription>
-          Verify your registered email address to meet
-          the email requirement for professional profile
-          publishing.
+          {mode === 'activation'
+            ? 'Verify your registered email address to activate your TabStartup account.'
+            : 'Verify your registered email address to meet the email requirement for professional profile publishing.'}
         </CardDescription>
       </CardHeader>
 
@@ -163,8 +165,9 @@ function VerificationCardContent({
               </p>
 
               <p className="text-sm">
-                Continue completing your professional profile.
-                Verification does not publish your profile automatically.
+                {mode === 'activation'
+                  ? 'Your email verification is complete. Continue to account activation.'
+                  : 'Continue completing your professional profile. Verification does not publish your profile automatically.'}
               </p>
             </div>
           </div>
@@ -290,8 +293,10 @@ function VerificationCardContent({
 export function EmailVerificationCard({
   user,
   onVerificationChange,
+  mode = 'profile',
 }: {
   user: User | null;
+  mode?: 'profile' | 'activation';
   onVerificationChange?: (verified: boolean | null) => void;
 }) {
   if (!user) return null;
@@ -300,6 +305,7 @@ export function EmailVerificationCard({
     <VerificationCardContent
       key={JSON.stringify([user.uid, user.email])}
       user={user}
+      mode={mode}
       onVerificationChange={onVerificationChange}
     />
   );

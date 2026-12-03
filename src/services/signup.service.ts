@@ -1,5 +1,16 @@
 import 'server-only';
 
+import { normalizePhoneNumber } from '@/lib/phone-number';
+
+import {
+  assertStartupAccountActivated,
+} from '@/services/account-activation-guard.service';
+
+import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+  ACCOUNT_ACTIVATION_SCHEMA_VERSION,
+} from '@/lib/account-activation';
+
 import {
   ACCOUNT_EMAIL_VERIFICATIONS_COLLECTION,
   EMAIL_VERIFICATION_CHALLENGES_COLLECTION,
@@ -47,7 +58,24 @@ export async function createSignupProfile(
     throw new Error('INVALID_USER');
   }
 
-  const { adminDb } = getFirebaseAdmin();
+  const { adminDb, adminAuth } = getFirebaseAdmin();
+
+  const phoneNumber = normalizePhoneNumber(input.phoneNumber);
+  const authUser = await adminAuth.getUser(uid);
+  const authCreationTime = Date.parse(authUser.metadata.creationTime);
+
+  if (
+    authUser.disabled ||
+    authUser.uid !== uid ||
+    authUser.email !== input.email ||
+    !Number.isFinite(authCreationTime)
+  ) {
+    throw new Error('RECOVERY_VERIFICATION_REQUIRED');
+  }
+
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
 
   const identityRef = adminDb
     .collection(ACCOUNT_IDENTITIES_COLLECTION)
@@ -89,6 +117,7 @@ export async function createSignupProfile(
     try {
       return await adminDb.runTransaction(async transaction => {
         const identitySnap = await transaction.get(identityRef);
+        const activationSnap = await transaction.get(activationRef);
         const userSnap = await transaction.get(userRef);
         const [authoritySnap, challengeSnap] =
           await transaction.getAll(authorityRef, challengeRef);
@@ -107,6 +136,7 @@ export async function createSignupProfile(
 
         if (
           identitySnap.exists ||
+          activationSnap.exists ||
           authoritySnap.exists ||
           challengeSnap.exists ||
           publicSnap.exists ||
@@ -167,7 +197,78 @@ export async function createSignupProfile(
                 ) &&
                 referrerSnap.data()?.referralCode === input.referralCode
               ) {
-                referrerUid = ownerUid;
+                const referrerActivationSnap =
+                  await transaction.get(
+                    adminDb
+                      .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+                      .doc(ownerUid)
+                  );
+
+                const referrerIdentity =
+                  referrerIdentitySnap.data();
+
+                const referrerData =
+                  referrerSnap.data();
+
+                const hasActivationEvidence =
+                  referrerActivationSnap.exists ||
+                  referrerIdentity?.activationRequired !== undefined ||
+                  referrerIdentity?.activationSchemaVersion !== undefined ||
+                  referrerData?.activationRequired !== undefined ||
+                  referrerData?.activationSchemaVersion !== undefined;
+
+                try {
+                  const referrerAuth = hasActivationEvidence
+                    ? await adminAuth.getUser(ownerUid)
+                    : null;
+
+                  if (
+                    referrerAuth &&
+                    (
+                      referrerAuth.disabled ||
+                      referrerAuth.uid !== ownerUid
+                    )
+                  ) {
+                    throw new Error('INVALID_ACCOUNT_ACTIVATION');
+                  }
+
+                  assertStartupAccountActivated(
+                    ownerUid,
+                    referrerIdentitySnap,
+                    referrerActivationSnap,
+                    referrerSnap,
+                    {
+                      email: referrerAuth?.email || '',
+                      authCreationTime: referrerAuth
+                        ? Date.parse(referrerAuth.metadata.creationTime)
+                        : NaN,
+                    }
+                  );
+
+                  referrerUid = ownerUid;
+                } catch (error) {
+                  const message =
+                    error instanceof Error ? error.message : '';
+
+                  const code =
+                    typeof error === 'object' &&
+                    error !== null &&
+                    'code' in error
+                      ? error.code
+                      : undefined;
+
+                  if (
+                    ![
+                      'ACCOUNT_ACTIVATION_REQUIRED',
+                      'INVALID_ACCOUNT_ACTIVATION',
+                      'USER_SUSPENDED',
+                      'INVALID_ACCOUNT_IDENTITY',
+                    ].includes(message) &&
+                    code !== 'auth/user-not-found'
+                  ) {
+                    throw error;
+                  }
+                }
               }
             }
           }
@@ -200,13 +301,35 @@ export async function createSignupProfile(
           location: '',
           stage: '',
           skills: [],
+          activationRequired: true,
+          activationSchemaVersion:
+            ACCOUNT_ACTIVATION_SCHEMA_VERSION,
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp()
         };
 
+        transaction.create(activationRef, {
+          uid,
+          email: input.email,
+          authCreationTime,
+          schemaVersion: ACCOUNT_ACTIVATION_SCHEMA_VERSION,
+          status: 'pending_email_verification',
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+          activatedAt: null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
         transaction.create(identityRef, {
           uid,
           email: input.email,
+          phoneNumber,
+          phoneVerified: false,
+          phoneVerifiedAt: null,
+          activationRequired: true,
+          activationSchemaVersion:
+            ACCOUNT_ACTIVATION_SCHEMA_VERSION,
           status: 'active',
           schemaVersion: ACCOUNT_IDENTITY_SCHEMA_VERSION,
           createdAt: FieldValue.serverTimestamp(),

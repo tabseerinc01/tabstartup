@@ -1,6 +1,14 @@
 import 'server-only';
 
 import {
+  ACCOUNT_ACTIVATIONS_COLLECTION,
+} from '@/lib/account-activation';
+
+import {
+  resolveStartupActivationStatus,
+} from '@/services/account-activation-guard.service';
+
+import {
   resolveLegacyStartupStatus,
   resolveStartupProfessionalRoles,
 } from '@/lib/legacy-startup-profile';
@@ -25,6 +33,7 @@ import {
   type AuthenticatedAccountAuthorization,
   type PortalAccessDecision,
   type AccountAccessDenialReason,
+  type StartupActivationState,
 } from '@/lib/account-authorization';
 
 import {
@@ -63,7 +72,11 @@ export async function resolveAccountAuthorization(
 ): Promise<AccountAuthorization> {
   assertValidAccountUid(uid);
 
-  const { adminDb } = getFirebaseAdmin();
+  const { adminDb, adminAuth } = getFirebaseAdmin();
+
+  const activationRef = adminDb
+    .collection(ACCOUNT_ACTIVATIONS_COLLECTION)
+    .doc(uid);
 
   const identityRef = adminDb
     .collection(ACCOUNT_IDENTITIES_COLLECTION)
@@ -79,6 +92,7 @@ export async function resolveAccountAuthorization(
 
   return adminDb.runTransaction(async transaction => {
     const identitySnap = await transaction.get(identityRef);
+    const activationSnap = await transaction.get(activationRef);
     const startupSnap = await transaction.get(startupRef);
     const eventOrganizerSnap =
       await transaction.get(eventOrganizerRef);
@@ -170,7 +184,7 @@ export async function resolveAccountAuthorization(
         startup.status === 'active'
       );
 
-    const isAdmin =
+    let isAdmin =
       identity.status !== 'suspended' &&
       (
         !startupSnap.exists ||
@@ -186,6 +200,9 @@ export async function resolveAccountAuthorization(
 
     let startupAccess: PortalAccessDecision;
 
+    let startupActivationStatus: StartupActivationState =
+      'not_applicable';
+
     if (!startupSnap.exists) {
       startupAccess = deny('STARTUP_PROFILE_REQUIRED');
     } else if (
@@ -195,6 +212,75 @@ export async function resolveAccountAuthorization(
       startupAccess = deny('INVALID_STARTUP_PROFILE');
     } else {
       startupAccess = allow();
+    }
+
+    if (identity.status === 'active') {
+      try {
+        const hasActivationEvidence =
+          activationSnap.exists ||
+          globalIdentity?.activationRequired !== undefined ||
+          globalIdentity?.activationSchemaVersion !== undefined ||
+          startup?.activationRequired !== undefined ||
+          startup?.activationSchemaVersion !== undefined;
+
+        const authUser = hasActivationEvidence
+          ? await adminAuth.getUser(uid)
+          : null;
+
+        if (authUser && (
+          authUser.disabled ||
+          authUser.uid !== uid ||
+          !authUser.email
+        )) {
+          throw new Error('INVALID_ACCOUNT_ACTIVATION');
+        }
+
+        startupActivationStatus =
+          resolveStartupActivationStatus(
+          uid,
+          identitySnap,
+          activationSnap,
+          startupSnap,
+          {
+            email: authUser?.email || '',
+            authCreationTime: authUser
+              ? Date.parse(authUser.metadata.creationTime)
+              : Number.NaN,
+          }
+        );
+
+        if (
+          startupActivationStatus === 'pending_email_verification' ||
+          startupActivationStatus === 'pending_phone_verification'
+        ) {
+          isAdmin = false;
+
+          if (startupAccess.allowed) {
+            startupAccess = deny('ACCOUNT_ACTIVATION_REQUIRED');
+          } else {
+            startupActivationStatus = 'invalid';
+          }
+        }
+
+        if (!startupSnap.exists) {
+          startupActivationStatus = 'not_applicable';
+        }
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          ![
+            'ACCOUNT_ACTIVATION_REQUIRED',
+            'INVALID_ACCOUNT_ACTIVATION',
+          ].includes(error.message)
+        ) {
+          throw error;
+        }
+
+        startupActivationStatus = 'invalid';
+        startupAccess = deny('INVALID_ACCOUNT_ACTIVATION');
+
+        isAdmin = false;
+      }
     }
 
     let eventOrganizerAccess: PortalAccessDecision;
@@ -264,6 +350,7 @@ export async function resolveAccountAuthorization(
     return {
       uid,
       identity,
+      startupActivationStatus,
       startupRoles,
       isAdmin,
       eventOrganizerVerificationStatus,

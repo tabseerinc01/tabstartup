@@ -52,6 +52,7 @@ async function main() {
     const validated = validateSignup({
       fullName: 'Test ' + name,
       email: uid + '@example.com',
+      phoneNumber: '+880 1712-345678',
       password: 'LocalTestPassword123!',
       role,
     });
@@ -59,6 +60,9 @@ async function main() {
     const { password, ...input } = validated;
 
     const refs = {
+      activation: adminDb
+        .collection('accountActivations').doc(uid),
+
       identity: adminDb
         .collection('accountIdentities').doc(uid),
 
@@ -171,11 +175,40 @@ async function main() {
       referralApplied
     );
 
+    const activationSnap =
+      await fixture.refs.activation.get();
+
+    assert.equal(activationSnap.exists, true);
+
+    const activation = activationSnap.data();
+
+    assert.equal(activation.uid, fixture.uid);
+    assert.equal(activation.email, fixture.input.email);
+    assert.equal(activation.schemaVersion, 1);
+    assert.equal(
+      activation.status,
+      'pending_email_verification'
+    );
+    assert.equal(activation.emailVerifiedAt, null);
+    assert.equal(activation.phoneVerifiedAt, null);
+    assert.equal(activation.activatedAt, null);
+    assert.ok(activation.createdAt);
+    assert.ok(activation.updatedAt);
+
     const identityData = identity.data();
     const startupData = startup.data();
 
+    assert.equal(identityData.activationRequired, true);
+    assert.equal(identityData.activationSchemaVersion, 1);
+    assert.equal(startupData.activationRequired, true);
+    assert.equal(startupData.activationSchemaVersion, 1);
+
     assert.equal(identityData.uid, fixture.uid);
     assert.equal(identityData.email, fixture.input.email);
+    assert.equal(identityData.phoneNumber, '+8801712345678');
+    assert.equal(identityData.phoneVerified, false);
+    assert.equal(identityData.phoneVerifiedAt, null);
+    assert.equal('phoneNumber' in startupData, false);
     assert.equal(identityData.status, 'active');
     assert.equal(identityData.schemaVersion, 1);
 
@@ -299,6 +332,29 @@ async function main() {
     );
 
     pass('mentor_atomic_signup');
+
+    const pendingReferral = await seed('pending_referral');
+
+    await verifySuccess(
+      pendingReferral,
+      await signup(
+        pendingReferral,
+        founderResult.referralCode
+      )
+    );
+
+    pass('pending_referrer_ignored');
+
+    // Emulator-only activated referrer fixture.
+    const now = require('firebase-admin/firestore')
+      .Timestamp.now();
+
+    await founder.refs.activation.update({
+      status: 'activated',
+      emailVerifiedAt: now,
+      activatedAt: now,
+      updatedAt: now,
+    });
 
     const referred = await seed('referred');
 
@@ -564,6 +620,21 @@ async function main() {
     );
 
     pass('event_organizer_role_rejected');
+
+    for (const phoneNumber of [
+      undefined, null, '', '01712345678', '+880123'
+    ]) {
+      assert.throws(
+        () => validateSignup({
+          ...founder.input,
+          password: 'LocalTestPassword123!',
+          phoneNumber,
+        }),
+        /INVALID_PHONE_NUMBER/
+      );
+    }
+
+    pass('missing_or_invalid_phone_rejected');
 
     console.log('\nTOTAL PASSED: ' + passed);
 

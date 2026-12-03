@@ -110,6 +110,31 @@ export function resolveAccountLoginDestination(
   const safeReturnTo =
     sanitizeAccountReturnTo(returnTo);
 
+  const activationPending =
+    account.status === 'active' &&
+    account.portals.startup.reason ===
+      'ACCOUNT_ACTIVATION_REQUIRED' &&
+    (
+      account.startupActivationStatus ===
+        'pending_email_verification' ||
+      account.startupActivationStatus ===
+        'pending_phone_verification'
+    );
+
+  if (activationPending) {
+    const path = safeReturnTo?.split(/[?#]/, 1)[0];
+
+    const allowedReturnTo =
+      path === '/dashboard' ||
+      path?.startsWith('/dashboard/') ||
+      path?.startsWith('/startups/');
+
+    return safeReturnTo && allowedReturnTo
+      ? '/signup/verification?returnTo=' +
+        encodeURIComponent(safeReturnTo)
+      : '/signup/verification';
+  }
+
   if (safeReturnTo) {
     const path = safeReturnTo.split(/[?#]/, 1)[0];
 

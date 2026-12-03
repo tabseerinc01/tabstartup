@@ -83,6 +83,8 @@ export function profileApiError(error: unknown) {
         status: 'unauthenticated',
       }, 401);
 
+    case 'ACCOUNT_ACTIVATION_REQUIRED':
+    case 'INVALID_ACCOUNT_ACTIVATION':
     case 'ACCOUNT_NOT_ACTIVE':
     case 'ACCOUNT_SUSPENDED':
     case 'ACCOUNT_UNPROVISIONED':
