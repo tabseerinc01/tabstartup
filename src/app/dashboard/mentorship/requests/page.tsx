@@ -107,12 +107,6 @@ export default function MentorshipRequestsPage() {
         }
 
         if (status === 'Accepted') {
-          const existing = await transaction.get(mentorshipRef);
-
-          if (existing.exists()) {
-            throw new Error('Active mentorship already exists');
-          }
-
           transaction.set(mentorshipRef, {
             mentorUid: current.mentorUid,
             founderUid: current.founderUid,
