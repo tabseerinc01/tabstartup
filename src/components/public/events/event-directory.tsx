@@ -60,14 +60,18 @@ function formatDate(
 
 function EventCard({
   event,
+  isPast,
 }: {
   event: PublicEventSummary;
+  isPast: boolean;
 }) {
   const eventUrl =
     '/events/' + encodeURIComponent(event.slug);
 
   const registrationLabel =
-    event.registrationStatus === 'closed'
+    isPast
+      ? 'Event completed'
+      : event.registrationStatus === 'closed'
       ? 'Registration closed'
       : event.registrationStatus === 'paused'
         ? 'Registration paused'
@@ -103,6 +107,11 @@ function EventCard({
           <Badge className="bg-white text-slate-900 hover:bg-white">
             {label(event.category)}
           </Badge>
+          {isPast && (
+            <Badge className="bg-slate-900 text-white">
+              Completed
+            </Badge>
+          )}
         </div>
       </Link>
 
@@ -181,7 +190,7 @@ function EventCard({
 
           <Button asChild className="w-full">
             <Link href={eventUrl}>
-              View Event
+              {isPast ? 'View Event Details' : 'View Event'}
               <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
           </Button>
@@ -192,10 +201,17 @@ function EventCard({
 }
 
 export function EventDirectory({
-  events,
+  events: upcomingEvents,
+  pastEvents,
 }: {
   events: PublicEventSummary[];
+  pastEvents: PublicEventSummary[];
 }) {
+  const [activeTab, setActiveTab] =
+    useState<'upcoming' | 'past'>('upcoming');
+
+  const events =
+    activeTab === 'past' ? pastEvents : upcomingEvents;
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [mode, setMode] = useState('all');
@@ -254,6 +270,29 @@ export function EventDirectory({
 
   return (
     <section className="container mx-auto px-4 py-12 md:py-16">
+      <div
+        role="group"
+        aria-label="Event period"
+        className="mb-6 flex flex-wrap gap-3"
+      >
+        <Button
+          type="button"
+          aria-pressed={activeTab === 'upcoming'}
+          variant={activeTab === 'upcoming' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('upcoming')}
+        >
+          Upcoming Events
+        </Button>
+
+        <Button
+          type="button"
+          aria-pressed={activeTab === 'past'}
+          variant={activeTab === 'past' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('past')}
+        >
+          Past Events
+        </Button>
+      </div>
       <div className="mb-8 rounded-2xl border bg-card p-4 shadow-sm md:p-6">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div className="relative">
@@ -318,7 +357,9 @@ export function EventDirectory({
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold md:text-3xl">
-            Upcoming Events
+            {activeTab === 'past'
+              ? 'Past Events'
+              : 'Upcoming Events'}
           </h2>
 
           <p className="mt-1 text-sm text-muted-foreground">
@@ -342,6 +383,7 @@ export function EventDirectory({
             <EventCard
               key={event.eventId}
               event={event}
+              isPast={activeTab === 'past'}
             />
           ))}
         </div>
@@ -351,13 +393,17 @@ export function EventDirectory({
 
           <h3 className="text-xl font-bold">
             {events.length === 0
-              ? 'New events are coming soon'
+              ? activeTab === 'past'
+                ? 'No past events yet'
+                : 'New events are coming soon'
               : 'No matching events'}
           </h3>
 
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
             {events.length === 0
-              ? 'Check back for upcoming startup events, workshops and networking opportunities.'
+              ? activeTab === 'past'
+                ? 'Completed events will appear here.'
+                : 'Check back for upcoming startup events, workshops and networking opportunities.'
               : 'Try another search or change your event filters.'}
           </p>
 

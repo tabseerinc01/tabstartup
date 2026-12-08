@@ -566,6 +566,58 @@ export async function listPublicEvents():
 }
 
 /**
+ * Recently ended public events.
+ * Single-field query avoids composite indexes.
+ */
+export async function listPastPublicEvents():
+  Promise<PublicEventSummary[]> {
+  const { adminDb } = getFirebaseAdmin();
+  const now = Date.now();
+
+  const collection = adminDb
+    .collection(EVENT_COLLECTIONS.publicEvents);
+
+  const [endedSnapshot, completedSnapshot] =
+    await Promise.all([
+      collection
+        .where('endsAtMs', '<=', now)
+        .orderBy('endsAtMs', 'desc')
+        .limit(MAX_PUBLIC_EVENTS)
+        .get(),
+      collection
+        .where('status', '==', 'completed')
+        .get(),
+    ]);
+
+  const events = new Map<string, PublicEventSummary>();
+
+  for (const doc of [
+    ...endedSnapshot.docs,
+    ...completedSnapshot.docs,
+  ]) {
+    const event = readPublicEvent(doc.id, doc.data());
+
+    if (
+      event &&
+      (
+        event.status === 'completed' ||
+        event.endsAtMs <= now
+      )
+    ) {
+      events.set(event.eventId, toSummary(event));
+    }
+  }
+
+  return [...events.values()]
+    .sort(
+      (a, b) =>
+        b.endsAtMs - a.endsAtMs ||
+        a.slug.localeCompare(b.slug)
+    )
+    .slice(0, MAX_PUBLIC_EVENTS);
+}
+
+/**
  * Resolve public event by its public slug.
  * Event and tickets use one read-only snapshot.
  */

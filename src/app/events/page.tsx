@@ -20,6 +20,7 @@ import {
 
 import {
   listPublicEvents,
+  listPastPublicEvents,
 } from '@/services/public-event.service';
 
 export const runtime = 'nodejs';
@@ -46,7 +47,10 @@ export const metadata: Metadata = {
 };
 
 export default async function EventsPage() {
-  const events = await listPublicEvents();
+  const [events, pastEvents] = await Promise.all([
+    listPublicEvents(),
+    listPastPublicEvents(),
+  ]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -94,7 +98,10 @@ export default async function EventsPage() {
           </div>
         </section>
 
-        <EventDirectory events={events} />
+        <EventDirectory
+          events={events}
+          pastEvents={pastEvents}
+        />
       </main>
 
       <PublicFooter />

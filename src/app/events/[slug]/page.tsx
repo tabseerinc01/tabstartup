@@ -353,6 +353,10 @@ export default async function EventDetailsPage({
 
   const { event, tickets } = result;
 
+  const isPastEvent =
+    event.status === 'completed' ||
+    event.endsAtMs <= Date.now();
+
   const displayRegistrationStatus =
     event.registrationStatus === 'open' &&
     !isEventRegistrationEnabled()
@@ -400,6 +404,12 @@ export default async function EventDetailsPage({
                   {label(event.category)}
                 </Badge>
 
+                {isPastEvent && (
+                  <Badge className="bg-slate-900 text-white">
+                    Completed
+                  </Badge>
+                )}
+
                 <Badge variant="secondary">
                   {label(event.mode)}
                 </Badge>
@@ -411,7 +421,20 @@ export default async function EventDetailsPage({
                 </Badge>
               </div>
 
-              {event.registrationAccess === 'invite_only' && (
+              {isPastEvent && (
+                <div className="mb-4 rounded-xl border bg-muted/30 p-4">
+                  <p className="font-semibold">
+                    This event has ended.
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Registration is closed. You can still explore
+                    the event details below.
+                  </p>
+                </div>
+              )}
+
+              {!isPastEvent &&
+                event.registrationAccess === 'invite_only' && (
                 <div className="mb-4">
                   <Badge variant="secondary">
                     Invitation Only
