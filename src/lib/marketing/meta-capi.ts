@@ -52,21 +52,29 @@ type MetaEventInput = {
 export async function sendMetaEvent(
   input: MetaEventInput
 ): Promise<boolean> {
-  if (process.env.META_CAPI_ENABLED !== 'true') return false;
-  if (input.marketingConsent !== true) return false;
+  const skip = (reason: string): false => {
+    console.warn('[META_CAPI_SKIP]', {
+      event: input.name,
+      reason,
+    });
+    return false;
+  };
+
+  if (process.env.META_CAPI_ENABLED !== 'true') return skip('disabled');
+  if (input.marketingConsent !== true) return skip('consent_missing');
 
   // META_TEST_MODE_PUBLIC_TRACKING_BLOCK
   // Never send ordinary visitor events in test mode.
-  if (process.env.META_TEST_EVENT_CODE) return false;
+  if (process.env.META_TEST_EVENT_CODE) return skip('test_mode_active');
 
 
   const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
   const token = process.env.META_CAPI_ACCESS_TOKEN;
   const version = process.env.META_GRAPH_API_VERSION;
 
-  if (!pixelId || !/^\d{10,20}$/.test(pixelId)) return false;
+  if (!pixelId || !/^\d{10,20}$/.test(pixelId)) return skip('invalid_pixel_id');
   if (!token || !version || !/^v\d+\.\d+$/.test(version)) {
-    return false;
+    return skip('invalid_api_config');
   }
 
   const allowedEvents = new Set(
@@ -75,7 +83,7 @@ export async function sendMetaEvent(
       .map(value => value.trim())
   );
 
-  if (!allowedEvents.has(input.name)) return false;
+  if (!allowedEvents.has(input.name)) return skip('event_not_allowed');
 
   if (!input.eventId || input.eventId.length > 100) return false;
 
@@ -114,7 +122,7 @@ export async function sendMetaEvent(
     }
 
     if (!userData.client_user_agent ||
-      (!userData.fbp && !userData.fbc)) return false;
+      (!userData.fbp && !userData.fbc)) return skip('matching_data_missing');
 
     if (
       (
@@ -166,12 +174,19 @@ export async function sendMetaEvent(
       }
     );
 
-    if (!response.ok) return false;
-
     const result = await response.json();
 
-    return result.events_received === 1;
+    console.info('[META_CAPI_RESULT]', {
+      event: input.name,
+      registrationType: input.registrationType,
+      httpStatus: response.status,
+      eventsReceived: result.events_received ?? 0,
+      errorCode: result.error?.code ?? null,
+      errorSubcode: result.error?.error_subcode ?? null,
+    });
+
+    return response.ok && result.events_received === 1;
   } catch {
-    return false;
+    return skip('delivery_exception');
   }
 }

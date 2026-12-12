@@ -7,11 +7,13 @@ import { sendMetaEvent } from '@/lib/marketing/meta-capi';
 import { readMetaRequestContext } from '@/lib/marketing/meta-request';
 
 export async function POST(request: Request) {
-  const done = () =>
-    new NextResponse(null, { status: 204 });
+  const done = (reason = 'scheduled') => {
+    console.info('[META_PAGE_VIEW]', { reason });
+    return new NextResponse(null, { status: 204 });
+  };
 
   if (process.env.META_CAPI_ENABLED !== 'true') {
-    return done();
+    return done('disabled');
   }
 
   if (
@@ -19,21 +21,21 @@ export async function POST(request: Request) {
       'https://tabstartup.com' ||
     request.headers.get('sec-fetch-site') !==
       'same-origin'
-  ) return done();
+  ) return done('origin_check_failed');
 
   const tracking = readMetaRequestContext(request);
 
-  if (!tracking) return done();
+  if (!tracking) return done('consent_missing');
 
   try {
     const referer = request.headers.get('referer');
 
-    if (!referer) return done();
+    if (!referer) return done('referer_missing');
 
     const url = new URL(referer);
 
     if (url.origin !== 'https://tabstartup.com') {
-      return done();
+      return done('referer_origin_invalid');
     }
 
     const path = url.pathname;
@@ -44,7 +46,7 @@ export async function POST(request: Request) {
       path !== '/' &&
       path !== '/events' &&
       !eventDetails
-    ) return done();
+    ) return done('path_not_allowed');
 
     await consumeEventRegistrationAttempt(
       request,
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
       }
     });
   } catch {
-    return done();
+    return done('request_processing_failed');
   }
 
   return done();
