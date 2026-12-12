@@ -86,6 +86,8 @@ export async function POST(request: Request) {
             event_source_url: 'https://tabstartup.com/',
             user_data: {
               client_user_agent: 'TabStartup-CAPI-Test',
+   fbp: 'fb.1.' + Date.now() + '.' +
+     Math.floor(Math.random() * 4294967296),
             },
           }],
         }),

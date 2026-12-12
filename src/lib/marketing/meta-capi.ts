@@ -113,7 +113,8 @@ export async function sendMetaEvent(
       userData.fbc = input.fbc;
     }
 
-    if (!Object.keys(userData).length) return false;
+    if (!userData.client_user_agent ||
+      (!userData.fbp && !userData.fbc)) return false;
 
     if (
       (

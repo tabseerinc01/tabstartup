@@ -5,6 +5,23 @@ export function captureMetaAttribution(): void {
   if (!hasMarketingConsent()) return;
 
   try {
+    const existing = document.cookie
+      .split(';')
+      .map(v => v.trim())
+      .find(v => /^_fbp=fb\.1\.\d+\.\d+$/.test(v));
+
+    if (!existing) {
+      const random = crypto.getRandomValues(new Uint32Array(1))[0];
+      const secure = location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie =
+        '_fbp=fb.1.' + Date.now() + '.' + random +
+        '; Path=/; SameSite=Lax; Max-Age=7776000' + secure;
+    }
+  } catch {
+    // Attribution must not interrupt navigation.
+  }
+
+  try {
     const clickId = new URLSearchParams(
       window.location.search
     ).get('fbclid');
