@@ -2,6 +2,10 @@
 
 import { useEffect } from 'react';
 import {
+  trackMetaPixelEvent,
+  revokeMetaPixelConsent,
+} from '@/lib/marketing/meta-pixel';
+import {
   captureMetaAttribution,
 } from '@/lib/marketing/meta-attribution';
 import { usePathname } from 'next/navigation';
@@ -25,6 +29,7 @@ export function MarketingConsentController() {
     function synchronize() {
       if (!hasMarketingConsent()) {
         lastTrackedPath = null;
+        revokeMetaPixelConsent();
         clearMetaMarketingCookies();
         return;
       }
@@ -59,9 +64,23 @@ export function MarketingConsentController() {
 
       lastTrackedPath = path;
 
+      const eventId = crypto.randomUUID();
+
+      trackMetaPixelEvent('PageView', eventId);
+
+      if (/^\/events\/[a-z0-9-]+$/.test(path)) {
+        trackMetaPixelEvent(
+          'ViewContent',
+          eventId + '-content'
+        );
+      }
+
       void fetch('/api/marketing/page-view', {
         method: 'POST',
         credentials: 'same-origin',
+        headers: {
+          'X-Meta-Event-ID': eventId,
+        },
         cache: 'no-store',
       }).catch(() => {});
     }
