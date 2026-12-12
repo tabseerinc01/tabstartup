@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { after } from 'next/server';
+import { sendMetaEvent } from '@/lib/marketing/meta-capi';
+import { readMetaRequestContext } from '@/lib/marketing/meta-request';
+
 import { NextRequest } from 'next/server';
 
 import {
@@ -51,6 +56,48 @@ export async function POST(
         input,
         access
       );
+
+    if (
+      process.env.META_CAPI_ENABLED === 'true' &&
+      !result.replayed
+    ) {
+      const tracking = readMetaRequestContext(request);
+      const referer = request.headers.get('referer');
+
+      if (tracking && referer) {
+        try {
+          const url = new URL(referer);
+
+          if (
+            url.origin === 'https://tabstartup.com' &&
+            /^\/events\/[a-z0-9-]+\/register$/.test(url.pathname)
+          ) {
+            const sourceUrl =
+              url.origin + url.pathname.replace(/\/register$/, '');
+
+            const eventId = createHash('sha256')
+              .update('event-registration:' + result.orderId)
+              .digest('hex');
+
+            const eventTime = Math.floor(Date.now() / 1000);
+
+            after(async () => {
+              await sendMetaEvent({
+                name: 'CompleteRegistration',
+                  registrationType: 'event',
+                eventId,
+                eventTime,
+                sourceUrl,
+                marketingConsent: true,
+                ...tracking,
+              });
+            });
+          }
+        } catch {
+          // Marketing tracking must not interrupt registration.
+        }
+      }
+    }
 
     return registrationApiSuccess(
       result,

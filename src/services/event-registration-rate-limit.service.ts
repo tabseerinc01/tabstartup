@@ -16,6 +16,7 @@ export const EVENT_REGISTRATION_RATE_LIMIT_COLLECTION =
 const WINDOW_MS = 15 * 60 * 1000;
 
 const LIMITS = {
+  marketing_page_view: 120,
   guest_session: 30,
   registration: 20,
   order_status: 120,
@@ -82,7 +83,19 @@ export async function consumeEventRegistrationAttempt(
   action: RateLimitAction
 ): Promise<void> {
   const secret =
-    getEventRegistrationSecret();
+    action === 'marketing_page_view'
+      ? process.env.META_RATE_LIMIT_SECRET
+      : getEventRegistrationSecret();
+
+  if (
+    typeof secret !== 'string' ||
+    secret.length < 32
+  ) {
+    throw new RegistrationApiError(
+      503,
+      'REGISTRATION_TEMPORARILY_UNAVAILABLE'
+    );
+  }
 
   const ip =
     resolveClientIp(request);

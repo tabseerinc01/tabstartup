@@ -70,6 +70,7 @@ import type {
 export type FinalizeEmailOtpResult =
   | {
       status: 'verified';
+      newlyActivatedAtMs?: number;
     }
   | {
       status:
@@ -410,6 +411,8 @@ export async function finalizeEmailOtpVerification(
         startup?.activationSchemaVersion !== undefined ||
         activationSnap.exists;
 
+      let newlyActivatedAtMs: number | undefined;
+
       if (activationRequired) {
         const authCreationTime =
           Date.parse(account.authAccountCreatedAt);
@@ -475,6 +478,10 @@ export async function finalizeEmailOtpVerification(
             policy
           );
 
+          if (nextStatus === 'activated') {
+            newlyActivatedAtMs = now.toMillis();
+          }
+
           transaction.update(activationRef, {
             status: nextStatus,
             emailVerifiedAt: now,
@@ -499,6 +506,9 @@ export async function finalizeEmailOtpVerification(
 
       return {
         status: 'verified',
+        ...(newlyActivatedAtMs !== undefined
+          ? { newlyActivatedAtMs }
+          : {}),
       };
     }
   );

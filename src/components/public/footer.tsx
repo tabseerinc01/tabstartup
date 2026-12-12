@@ -2,6 +2,7 @@
 
 import { Logo } from '@/components/logo';
 import Link from 'next/link';
+import { OPEN_COOKIE_SETTINGS_EVENT } from '@/components/marketing/cookie-consent-banner';
 
 export function PublicFooter() {
   return (
@@ -33,6 +34,17 @@ export function PublicFooter() {
               <li><Link href="/community" className="text-muted-foreground hover:text-primary">Community</Link></li>
               <li><Link href="/terms" className="text-muted-foreground hover:text-primary">Terms of Service</Link></li>
               <li><Link href="/privacy" className="text-muted-foreground hover:text-primary">Privacy Policy</Link></li>
+              <li>
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-primary"
+                  onClick={() => window.dispatchEvent(
+                    new Event(OPEN_COOKIE_SETTINGS_EVENT)
+                  )}
+                >
+                  Cookie Settings
+                </button>
+              </li>
             </ul>
           </div>
         </div>

@@ -431,6 +431,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Private Meta event delivery records.
+    match /metaEventDeliveries/{document=**} {
+      allow read, write: if false;
+    }
+
     match /eventOrders/{document=**} {
       allow read, write: if false;
     }
