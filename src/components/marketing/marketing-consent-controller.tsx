@@ -36,17 +36,24 @@ export function MarketingConsentController() {
         path === '/events' ||
         new RegExp('^/events/[a-z0-9-]+$').test(path);
 
-      if (!allowed) {
-        lastTrackedPath = null;
-        return;
-      }
-
       if (
         process.env.NEXT_PUBLIC_META_CAPI_ENABLED
           !== 'true'
       ) return;
 
-      captureMetaAttribution();
+      const registrationPath =
+        path === '/signup' ||
+        path === '/signup/verification' ||
+        new RegExp('^/events/[a-z0-9-]+/register$').test(path);
+
+      if (allowed || registrationPath) {
+        captureMetaAttribution();
+      }
+
+      if (!allowed) {
+        lastTrackedPath = null;
+        return;
+      }
 
       if (lastTrackedPath === path) return;
 
