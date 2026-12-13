@@ -1111,6 +1111,120 @@ async function main() {
 
   pass('Concurrent paid reservations cannot oversell');
 
+  // Published quantity editing with existing inventory.
+
+  {
+    const beforePaid = await inventory(paidId);
+    const beforeFree = await inventory(freeId);
+
+    assert.ok(beforePaid.reservedQuantity > 0);
+
+    const changeQuantity = async capacity => {
+      const managed = success(
+        await request(eventRoute.GET, 'GET', admin.token, {
+          eventId,
+        })
+      );
+
+      return request(ticketRoute.PUT, 'PUT', admin.token, {
+        eventId,
+        revision: managed.event.updatedAt,
+        body: [
+          {
+            ...freeTicket,
+            ticketTypeId: freeId,
+          },
+          {
+            ...paidTicket,
+            ticketTypeId: paidId,
+            capacity,
+          },
+        ],
+      });
+    };
+
+
+    assert.ok(beforeFree.issuedQuantity > 0);
+
+    failure(
+      await changeQuantity(
+        beforePaid.reservedQuantity +
+        beforePaid.issuedQuantity - 1
+      ),
+      400
+    );
+
+    assert.deepEqual(
+      await inventory(paidId),
+      beforePaid
+    );
+
+    pass('Quantity below committed inventory rejected');
+
+
+    success(
+      await changeQuantity(beforePaid.capacity + 2)
+    );
+
+    const expanded = await inventory(paidId);
+
+    assert.equal(
+      expanded.capacity,
+      beforePaid.capacity + 2
+    );
+
+    assert.equal(
+      expanded.reservedQuantity,
+      beforePaid.reservedQuantity
+    );
+
+    assert.equal(
+      expanded.issuedQuantity,
+      beforePaid.issuedQuantity
+    );
+
+    assert.equal(
+      (await inventory(freeId)).issuedQuantity,
+      beforeFree.issuedQuantity
+    );
+
+    pass('Quantity expansion preserves committed inventory');
+
+
+
+    success(
+      await changeQuantity(beforePaid.capacity)
+    );
+
+    const restoredInventory = await inventory(paidId);
+
+    assert.equal(
+      restoredInventory.capacity,
+      beforePaid.capacity
+    );
+
+    assert.equal(
+      restoredInventory.reservedQuantity,
+      beforePaid.reservedQuantity
+    );
+
+    assert.equal(
+      restoredInventory.issuedQuantity,
+      beforePaid.issuedQuantity
+    );
+
+    event = success(
+      await request(eventRoute.GET, 'GET', admin.token, {
+        eventId,
+      })
+    ).event;
+
+    await publicStatus('open');
+
+    pass('Original capacity restored with registration open');
+  }
+
+
   event = success(
     await control('paused')
   );

@@ -415,6 +415,7 @@ export function buildEventFormPayload(
 interface EventFormProps {
   initialValues?: EventFormValues;
   editing?: boolean;
+  publishedEditing?: boolean;
   onSubmit: (
     payload: ReturnType<typeof buildEventFormPayload>
   ) => Promise<void>;
@@ -423,6 +424,7 @@ interface EventFormProps {
 export function EventForm({
   initialValues = defaultEventFormValues,
   editing = false,
+  publishedEditing = false,
   onSubmit,
 }: EventFormProps) {
   const [values, setValues] =
@@ -490,6 +492,11 @@ export function EventForm({
     return (
       <Field label={label}>
         <textarea
+          disabled={publishedEditing && (
+            key === 'terms' ||
+            key === 'refundPolicy' ||
+            key === 'privateParticipantInstructions'
+          )}
           className={fieldClass}
           rows={4}
           value={String(values[key])}
@@ -577,6 +584,7 @@ export function EventForm({
           <Field label="Category">
             <select
               className={fieldClass}
+              disabled={publishedEditing}
               value={values.category}
               onChange={event =>
                 set('category', event.target.value)
@@ -645,6 +653,7 @@ export function EventForm({
           <Field label="Event Mode">
             <select
               className={fieldClass}
+              disabled={publishedEditing}
               value={values.mode}
               onChange={event =>
                 set(
@@ -771,6 +780,7 @@ export function EventForm({
           >
             <select
               className={fieldClass}
+              disabled={publishedEditing}
               value={values.registrationAccess}
               onChange={event => {
                 const access = event.target.value as
@@ -835,6 +845,7 @@ export function EventForm({
                   type: 'number',
                   min: 1,
                   required: true,
+                  disabled: publishedEditing,
                   hint: 'Must not exceed total event capacity.',
                 }
               )}
@@ -844,6 +855,7 @@ export function EventForm({
           <Field label="Registration Type">
             <select
               className={fieldClass}
+              disabled={publishedEditing}
               value={values.registrationType}
               onChange={event =>
                 set(
@@ -875,7 +887,7 @@ export function EventForm({
             {input(
               'registrationOpensAt',
               'Registration Opens',
-              { type: 'datetime-local' }
+              { type: 'datetime-local', disabled: publishedEditing }
             )}
 
             {input(
@@ -889,6 +901,7 @@ export function EventForm({
             'maxTicketsPerOrder',
             'Maximum Tickets Per Order',
             {
+              disabled: publishedEditing,
               type: 'number',
               min: 1,
               max: 20,
@@ -900,6 +913,7 @@ export function EventForm({
             <input
               type="checkbox"
               disabled={
+                publishedEditing ||
                 values.registrationAccess === 'invite_only'
               }
               checked={
@@ -954,7 +968,9 @@ export function EventForm({
 
       <div className="flex flex-col gap-3 rounded-2xl border bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-slate-500">
-          Saving a draft does not publish the event or accept payments.
+          {publishedEditing
+            ? 'Changes will update the published event immediately. Existing registrations and payments will be preserved.'
+            : 'Saving a draft does not publish the event or accept payments.'}
         </p>
 
         <button

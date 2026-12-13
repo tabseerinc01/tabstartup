@@ -469,7 +469,12 @@ export async function updateOfficialEvent(
       expectedUpdatedAtMs
     );
 
-    if (current.status !== 'draft') {
+    const isPublished = current.status === 'published';
+
+    if (
+      current.status !== 'draft' &&
+      !isPublished
+    ) {
       throw new EventManagementError(
         'EVENT_STATUS_CONFLICT'
       );
@@ -493,6 +498,7 @@ export async function updateOfficialEvent(
     await assertCurrentEventAdmin(tx, context, idToken);
 
     if (
+      !isPublished &&
       current.invitationSettings !== undefined &&
       current.invitationSettings.acceptedInvitationCount !== 0
     ) {
@@ -571,8 +577,59 @@ export async function updateOfficialEvent(
       );
     }
 
+    if (
+      isPublished &&
+      (
+        current.endsAt.toMillis() <= Date.now() ||
+        draft.event.mode !== current.mode ||
+        draft.event.visibility !== current.visibility ||
+        draft.event.registrationType !== current.registrationType ||
+        (draft.event.registrationAccess ?? 'public') !==
+          (current.registrationAccess ?? 'public')
+      )
+    ) {
+      throw new EventManagementError(
+        'EVENT_STATUS_CONFLICT'
+      );
+    }
+
     const event: EventRecord = {
-      ...draft.event,
+      ...current,
+      ...(isPublished
+        ? {
+            title: draft.event.title,
+            shortDescription: draft.event.shortDescription,
+            description: draft.event.description,
+            bannerUrl: draft.event.bannerUrl,
+            timezone: draft.event.timezone,
+            startsAt: draft.event.startsAt,
+            endsAt: draft.event.endsAt,
+            registrationClosesAt: draft.event.registrationClosesAt,
+            venue: draft.event.venue,
+            capacity: draft.event.capacity,
+          }
+        : draft.event),
+
+      status: current.status,
+      registrationStatus: current.registrationStatus,
+
+      approvedByUid: current.approvedByUid,
+      approvedAt: current.approvedAt,
+      publishedByUid: current.publishedByUid,
+      publishedAt: current.publishedAt,
+      cancelledAt: current.cancelledAt,
+      cancellationReason: current.cancellationReason,
+
+      ...(isPublished
+        ? {
+            invitationSettings: current.invitationSettings ?? {
+              enabled: false,
+              allowComplimentary: false,
+              maxAcceptedInvitations: 0,
+              acceptedInvitationCount: 0,
+            },
+          }
+        : {}),
 
       organizerType: 'platform',
       organizerId: 'tabstartup',
@@ -591,6 +648,28 @@ export async function updateOfficialEvent(
       updatedAt: nextEventRevision(current),
     };
 
+    if (isPublished) {
+      const opensAt =
+        event.registrationOpensAt?.toMillis() ?? null;
+
+      const closesAt =
+        event.registrationClosesAt?.toMillis() ?? null;
+
+      const endsAt = event.endsAt.toMillis();
+
+      if (
+        (opensAt !== null && opensAt >= endsAt) ||
+        (closesAt !== null && closesAt > endsAt) ||
+        (opensAt !== null &&
+          closesAt !== null &&
+          opensAt >= closesAt)
+      ) {
+        throw new EventManagementError(
+          'EVENT_DATA_INVALID'
+        );
+      }
+    }
+
     const configurations =
       await loadTicketConfigurations(tx, eventId);
 
@@ -605,7 +684,15 @@ export async function updateOfficialEvent(
     );
 
     const privateDetails: EventPrivateDetails = {
-      ...draft.privateDetails,
+      ...(isPublished
+        ? {
+            ...currentPrivate,
+            meetingProvider: draft.privateDetails.meetingProvider,
+            meetingUrl: draft.privateDetails.meetingUrl,
+            meetingId: draft.privateDetails.meetingId,
+            meetingPasscode: draft.privateDetails.meetingPasscode,
+          }
+        : draft.privateDetails),
       createdAt: currentPrivate.createdAt,
       updatedAt: event.updatedAt,
     };
@@ -621,6 +708,101 @@ export async function updateOfficialEvent(
       reason: null,
       createdAt: event.updatedAt,
     };
+
+    if (isPublished) {
+      const db = getFirebaseAdmin().adminDb;
+      const nowMs = Date.now();
+
+      const publicRef = db
+        .collection(EVENT_COLLECTIONS.publicEvents)
+        .doc(eventId);
+
+      const publicSnapshot = await tx.get(publicRef);
+
+      if (
+        !publicSnapshot.exists ||
+        publicSnapshot.data()?.eventId !== eventId ||
+        publicSnapshot.data()?.slug !== current.slug
+      ) {
+        throw new EventManagementError(
+          'EVENT_DATA_INVALID'
+        );
+      }
+
+      const publicEvent =
+        buildPublicEventProjection(event, nowMs);
+
+      if (!publicEvent) {
+        throw new EventManagementError(
+          'EVENT_PUBLICATION_NOT_READY'
+        );
+      }
+
+      const publicTicketCollection = db.collection(
+        EVENT_COLLECTIONS.publicTicketTypes
+      );
+
+      const existingPublicTickets = await tx.get(
+        publicTicketCollection
+          .where('eventId', '==', eventId)
+          .limit(51)
+      );
+
+      const publicTickets = configurations
+        .map(item =>
+          buildPublicTicketProjection(
+            event,
+            item.ticketType,
+            item.inventory,
+            nowMs
+          )
+        )
+        .filter(
+          (item): item is NonNullable<typeof item> =>
+            item !== null
+        );
+
+      const existingById = new Map(
+        existingPublicTickets.docs.map(doc => [
+          doc.id,
+          doc,
+        ])
+      );
+
+      if (
+        publicTickets.length !==
+        existingPublicTickets.size
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      for (const ticket of publicTickets) {
+        const existing =
+          existingById.get(ticket.ticketTypeId);
+
+        if (
+          !existing ||
+          existing.data().eventId !== eventId ||
+          existing.data().ticketTypeId !==
+            ticket.ticketTypeId
+        ) {
+          throw new EventManagementError(
+            'EVENT_TICKET_DATA_INVALID'
+          );
+        }
+      }
+
+      tx.set(publicRef, publicEvent);
+
+      for (const ticket of publicTickets) {
+        tx.set(
+          publicTicketCollection.doc(ticket.ticketTypeId),
+          ticket
+        );
+      }
+    }
 
     tx.set(eventRef, event);
     tx.set(privateRef, privateDetails);
@@ -973,7 +1155,13 @@ export async function replaceDraftEventTickets(
       expectedUpdatedAtMs
     );
 
-    if (event.status !== 'draft') {
+    const isPublished = event.status === 'published';
+
+    if (
+      (event.status !== 'draft' && !isPublished) ||
+      (isPublished &&
+        event.endsAt.toMillis() <= Date.now())
+    ) {
       throw new EventManagementError(
         'EVENT_STATUS_CONFLICT'
       );
@@ -986,45 +1174,238 @@ export async function replaceDraftEventTickets(
 
     const now = Timestamp.now();
 
-    const configurations = input.map(
-      (value, index) =>
-        buildTicketConfiguration(
+    const existingById = new Map(
+      existing.map(item => [
+        item.ticketType.ticketTypeId,
+        item,
+      ])
+    );
+
+    if (isPublished && input.length !== existing.length) {
+      throw new EventManagementError(
+        'EVENT_TICKET_DATA_INVALID'
+      );
+    }
+
+    const configurations = input.map((value, index) => {
+      if (!isPublished) {
+        return buildTicketConfiguration(
           event,
           newTicketRefs[index].id,
           value,
           now.toMillis()
-        )
-    );
+        );
+      }
+
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        Array.isArray(value)
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      const id = value.ticketTypeId;
+
+      const previous =
+        typeof id === 'string'
+          ? existingById.get(id)
+          : undefined;
+
+      if (!previous) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      const next = buildTicketConfiguration(
+        event,
+        previous.ticketType.ticketTypeId,
+        value,
+        now.toMillis()
+      );
+
+      if (
+        next.ticketType.attendanceMode !==
+          previous.ticketType.attendanceMode ||
+        next.ticketType.pricingType !==
+          previous.ticketType.pricingType ||
+        next.ticketType.status !==
+          previous.ticketType.status ||
+        (next.ticketType.access ?? 'public') !==
+          (previous.ticketType.access ?? 'public')
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      const inventory: EventTicketInventory = {
+        ...previous.inventory,
+        capacity: next.inventory.capacity,
+        updatedAt: now,
+      };
+
+      if (!isValidInventoryCounters(inventory)) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      if (
+        next.ticketType.price.usdAmountMinor !==
+          previous.ticketType.price.usdAmountMinor ||
+        next.ticketType.price.bdtAmountMinor !==
+          previous.ticketType.price.bdtAmountMinor
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      const ticketType: EventTicketType = {
+        ...previous.ticketType,
+        updatedAt: now,
+      };
+
+      return {
+        ticketType,
+        inventory,
+      };
+    });
 
     assertTicketAllocation(event, configurations);
     assertTicketSchedules(event, configurations);
 
-    for (const item of existing) {
-      const id = item.ticketType.ticketTypeId;
+    const updatedEvent: EventRecord = {
+      ...event,
+      updatedAt: nextEventRevision(event),
+      updatedByUid: context.uid,
+    };
 
-      tx.delete(ticketCollection.doc(id));
-      tx.delete(inventoryCollection.doc(id));
+    if (isPublished) {
+      const db = getFirebaseAdmin().adminDb;
+      const nowMs = now.toMillis();
+
+      const publicRef = db
+        .collection(EVENT_COLLECTIONS.publicEvents)
+        .doc(eventId);
+
+      const publicSnapshot = await tx.get(publicRef);
+
+      if (
+        !publicSnapshot.exists ||
+        publicSnapshot.data()?.eventId !== eventId ||
+        publicSnapshot.data()?.slug !== event.slug
+      ) {
+        throw new EventManagementError(
+          'EVENT_DATA_INVALID'
+        );
+      }
+
+      const publicEvent =
+        buildPublicEventProjection(updatedEvent, nowMs);
+
+      if (!publicEvent) {
+        throw new EventManagementError(
+          'EVENT_PUBLICATION_NOT_READY'
+        );
+      }
+
+      const publicTicketCollection = db.collection(
+        EVENT_COLLECTIONS.publicTicketTypes
+      );
+
+      const existingPublicTickets = await tx.get(
+        publicTicketCollection
+          .where('eventId', '==', eventId)
+          .limit(51)
+      );
+
+      const publicTickets = configurations
+        .map(item =>
+          buildPublicTicketProjection(
+            updatedEvent,
+            item.ticketType,
+            item.inventory,
+            nowMs
+          )
+        )
+        .filter(
+          (item): item is NonNullable<typeof item> =>
+            item !== null
+        );
+
+      const publicById = new Map(
+        existingPublicTickets.docs.map(doc => [
+          doc.id,
+          doc,
+        ])
+      );
+
+      if (
+        publicTickets.length !==
+        existingPublicTickets.size
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      for (const ticket of publicTickets) {
+        const previous =
+          publicById.get(ticket.ticketTypeId);
+
+        if (
+          !previous ||
+          previous.data().eventId !== eventId ||
+          previous.data().ticketTypeId !==
+            ticket.ticketTypeId
+        ) {
+          throw new EventManagementError(
+            'EVENT_TICKET_DATA_INVALID'
+          );
+        }
+      }
+
+      tx.set(publicRef, publicEvent);
+
+      for (const ticket of publicTickets) {
+        tx.set(
+          publicTicketCollection.doc(ticket.ticketTypeId),
+          ticket
+        );
+      }
+    }
+
+    if (!isPublished) {
+      for (const item of existing) {
+        const id = item.ticketType.ticketTypeId;
+
+        tx.delete(ticketCollection.doc(id));
+        tx.delete(inventoryCollection.doc(id));
+      }
     }
 
     for (const item of configurations) {
       const id = item.ticketType.ticketTypeId;
 
-      tx.create(
-        ticketCollection.doc(id),
-        item.ticketType
-      );
-
-      tx.create(
-        inventoryCollection.doc(id),
-        item.inventory
-      );
+      if (isPublished) {
+        tx.set(ticketCollection.doc(id), item.ticketType);
+        tx.set(inventoryCollection.doc(id), item.inventory);
+      } else {
+        tx.create(ticketCollection.doc(id), item.ticketType);
+        tx.create(inventoryCollection.doc(id), item.inventory);
+      }
     }
 
     // Every ticket mutation also writes the parent
     // event, serializing edits and publishing.
     tx.update(eventRef, {
-      updatedAt: nextEventRevision(event),
-      updatedByUid: context.uid,
+      updatedAt: updatedEvent.updatedAt,
+      updatedByUid: updatedEvent.updatedByUid,
     });
 
     const audit: EventAuditLog = {

@@ -1125,37 +1125,194 @@ async function main() {
   pass('Public event restored after security checks');
   }
 
+
+  // Published event editing.
+
+  const publishedEdit = {
+    ...editedDraft,
+    title: 'Published Event Updated',
+    shortDescription: 'Updated published event description.',
+    capacity: {
+      online: 120,
+      offline: 0,
+    },
+  };
+
+  const updated = success(
+    await request(eventRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: published.updatedAt,
+      body: publishedEdit,
+    })
+  );
+
+  assert.equal(updated.event.title, publishedEdit.title);
+  assert.equal(updated.event.status, 'published');
+  assert.equal(updated.event.slug, slug);
+  assert.equal(updated.event.capacity.online, 120);
+  assert.equal(
+    updated.event.registrationStatus,
+    published.registrationStatus
+  );
+  assert.ok(updated.event.updatedAt > published.updatedAt);
+
+  pass('Published event edited without republication');
+
+  const updatedPublic = await getPublicEventBySlug(slug);
+
+  assert.ok(updatedPublic);
+  assert.equal(updatedPublic.event.title, publishedEdit.title);
+  assert.equal(updatedPublic.event.slug, slug);
+
+  pass('Published event projection synchronized');
+
   failure(
-    await request(
-      eventRoute.PUT,
-      'PUT',
-      admin.token,
-      {
-        eventId,
-        revision: published.updatedAt,
-        body: editedDraft,
-      }
-    ),
+    await request(eventRoute.PUT, 'PUT', founder.token, {
+      eventId,
+      revision: updated.event.updatedAt,
+      body: publishedEdit,
+    }),
+    403
+  );
+
+  pass('Non-admin published event editing rejected');
+
+  failure(
+    await request(eventRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: published.updatedAt,
+      body: publishedEdit,
+    }),
     409
   );
 
-  pass('Published event editing rejected');
+  pass('Stale published event revision rejected');
 
-  failure(
-    await request(
-      ticketRoute.PUT,
-      'PUT',
-      admin.token,
-      {
-        eventId,
-        revision: published.updatedAt,
-        body: tickets,
-      }
-    ),
-    409
+  const currentTickets = success(
+    await request(ticketRoute.GET, 'GET', admin.token, {
+      eventId,
+    })
   );
 
-  pass('Published ticket replacement rejected');
+  const baseline = tickets.map(ticket => {
+    const current = currentTickets.find(
+      item => item.ticketType.pricingType === ticket.pricingType
+    );
+    assert.ok(current);
+    return current;
+  });
+
+  const updatedTickets = tickets.map((ticket, index) => ({
+    ...ticket,
+    ticketTypeId: baseline[index].ticketType.ticketTypeId,
+    capacity: ticket.pricingType === 'paid'
+      ? 100
+      : ticket.capacity,
+  }));
+
+  const changedTickets = success(
+    await request(ticketRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: updated.event.updatedAt,
+      body: updatedTickets,
+    })
+  );
+
+  assert.equal(changedTickets.length, baseline.length);
+
+  for (let i = 0; i < baseline.length; i++) {
+    assert.equal(
+      changedTickets[i].ticketType.ticketTypeId,
+      baseline[i].ticketType.ticketTypeId
+    );
+
+    assert.deepEqual(
+      changedTickets[i].ticketType.price,
+      baseline[i].ticketType.price
+    );
+
+    assert.equal(
+      changedTickets[i].inventory.reservedQuantity,
+      baseline[i].inventory.reservedQuantity
+    );
+
+    assert.equal(
+      changedTickets[i].inventory.issuedQuantity,
+      baseline[i].inventory.issuedQuantity
+    );
+  }
+
+  assert.equal(changedTickets[1].inventory.capacity, 100);
+
+  pass('Published ticket quantity updated with stable IDs and prices');
+
+  const publicPaidTicket = await adminDb
+    .collection(C.publicTicketTypes)
+    .doc(baseline[1].ticketType.ticketTypeId)
+    .get();
+
+  assert.ok(publicPaidTicket.exists);
+  assert.equal(publicPaidTicket.data().price.usdAmountMinor, 1500);
+  assert.equal(publicPaidTicket.data().price.bdtAmountMinor, 180000);
+
+  pass('Published ticket prices preserved in public projection');
+
+  const latestPublished = success(
+    await request(eventRoute.GET, 'GET', admin.token, {
+      eventId,
+    })
+  );
+
+  failure(
+    await request(ticketRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: latestPublished.event.updatedAt,
+      body: updatedTickets.map(ticket => ({
+        ...ticket,
+        ...(ticket.pricingType === 'paid'
+          ? {
+              price: {
+                usdAmountMinor: 2000,
+                bdtAmountMinor: 240000,
+              },
+            }
+          : {}),
+      })),
+    }),
+    400
+  );
+
+  pass('Published ticket price modification rejected');
+
+  const excessiveCapacity = await request(
+    ticketRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: latestPublished.event.updatedAt,
+      body: updatedTickets.map(ticket => ({
+        ...ticket,
+        capacity: 120,
+      })),
+    }
+  );
+
+  assert.ok([400, 409].includes(excessiveCapacity.status));
+  assert.equal(excessiveCapacity.body.success, false);
+
+  pass('Published ticket excessive capacity rejected');
+
+  const missingCategory = await request(
+    ticketRoute.PUT, 'PUT', admin.token, {
+      eventId,
+      revision: latestPublished.event.updatedAt,
+      body: updatedTickets.slice(0, 1),
+    }
+  );
+
+  assert.ok([400, 409].includes(missingCategory.status));
+  assert.equal(missingCategory.body.success, false);
+
+  pass('Published ticket category deletion rejected');
+
 
   failure(
     await request(
@@ -1164,7 +1321,7 @@ async function main() {
       admin.token,
       {
         eventId,
-        revision: published.updatedAt,
+        revision: latestPublished.event.updatedAt,
       }
     ),
     409

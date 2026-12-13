@@ -395,7 +395,9 @@ export default function AdminEventTicketsPage() {
     if (
       !user ||
       !event ||
-      event.status !== 'draft' ||
+      (event.status !== 'draft' &&
+        !(event.status === 'published' &&
+          event.endsAt > Date.now())) ||
       savingRef.current
     ) {
       return;
@@ -498,6 +500,9 @@ export default function AdminEventTicketsPage() {
           }
 
           return {
+            ...(event.status === 'published'
+              ? { ticketTypeId: ticket.key }
+              : {}),
             access: ticket.access,
             name: ticket.name.trim(),
             description: ticket.description,
@@ -600,8 +605,12 @@ export default function AdminEventTicketsPage() {
     );
   }
 
+  const publishedEditing =
+    event.status === 'published';
+
   const editable =
-    event.status === 'draft';
+    event.status === 'draft' ||
+    (publishedEditing && event.endsAt > Date.now());
 
   const attendanceModes: AttendanceMode[] =
     event.mode === 'hybrid'
@@ -724,7 +733,7 @@ export default function AdminEventTicketsPage() {
                   Ticket Category {index + 1}
                 </h2>
 
-                {editable && (
+                {editable && !publishedEditing && (
                   <button
                     type="button"
                     aria-label="Remove ticket category"
@@ -749,6 +758,7 @@ export default function AdminEventTicketsPage() {
 
                 <input
                   className={fieldClass}
+                  disabled={publishedEditing}
                   value={ticket.name}
                   required
                   maxLength={120}
@@ -770,6 +780,7 @@ export default function AdminEventTicketsPage() {
 
                 <textarea
                   className={fieldClass}
+                  disabled={publishedEditing}
                   value={ticket.description}
                   maxLength={3000}
                   rows={3}
@@ -791,7 +802,8 @@ export default function AdminEventTicketsPage() {
 
                   <select
                     className={fieldClass}
-                    value={ticket.attendanceMode}
+                    disabled={publishedEditing}
+                  value={ticket.attendanceMode}
                     onChange={e =>
                       updateTicket(
                         ticket.key,
@@ -816,7 +828,7 @@ export default function AdminEventTicketsPage() {
                   <select
                     className={fieldClass}
                     value={ticket.pricingType}
-                    disabled={ticket.access === 'invite_only'}
+                    disabled={publishedEditing || ticket.access === 'invite_only'}
                     onChange={e =>
                       updateTicket(
                         ticket.key,
@@ -844,6 +856,7 @@ export default function AdminEventTicketsPage() {
 
                 <select
                   className={fieldClass}
+                  disabled={publishedEditing}
                   value={ticket.access}
                   onChange={e =>
                     updateTicketAccess(
@@ -902,6 +915,7 @@ export default function AdminEventTicketsPage() {
                       inputMode="decimal"
                       required
                       placeholder="10.00"
+                      disabled={publishedEditing}
                       value={ticket.usdPrice}
                       onChange={e =>
                         updateTicket(
@@ -928,6 +942,7 @@ export default function AdminEventTicketsPage() {
                       inputMode="decimal"
                       required
                       placeholder="1200.00"
+                      disabled={publishedEditing}
                       value={ticket.bdtPrice}
                       onChange={e =>
                         updateTicket(
@@ -986,7 +1001,7 @@ export default function AdminEventTicketsPage() {
                         ? 1
                         : event.maxTicketsPerOrder
                     }
-                    disabled={ticket.access === 'invite_only'}
+                    disabled={publishedEditing || ticket.access === 'invite_only'}
                     required
                     value={ticket.maxPerOrder}
                     onChange={e =>
@@ -1009,6 +1024,7 @@ export default function AdminEventTicketsPage() {
                   className={fieldClass}
                   rows={3}
                   placeholder={'Event access\nNetworking session\nCertificate'}
+                  disabled={publishedEditing}
                   value={ticket.benefits}
                   onChange={e =>
                     updateTicket(
@@ -1031,6 +1047,7 @@ export default function AdminEventTicketsPage() {
 
                 <select
                   className={fieldClass}
+                  disabled={publishedEditing}
                   value={ticket.status}
                   onChange={e =>
                     updateTicket(
@@ -1052,7 +1069,7 @@ export default function AdminEventTicketsPage() {
             </section>
           ))}
 
-          {editable && (
+          {editable && !publishedEditing && (
             <button
               type="button"
               disabled={tickets.length >= 50}

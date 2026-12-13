@@ -407,7 +407,9 @@ export default function AdminEventDetailsPage() {
     if (
       !user ||
       !managed ||
-      managed.event.status !== 'draft'
+      (managed.event.status !== 'draft' &&
+        !(managed.event.status === 'published' &&
+          managed.event.endsAt > Date.now()))
     ) {
       throw new Error(
         'This event cannot be edited.'
@@ -646,7 +648,9 @@ export default function AdminEventDetailsPage() {
   const event = managed.event;
 
   const editable =
-    event.status === 'draft';
+    event.status === 'draft' ||
+    (event.status === 'published' &&
+      event.endsAt > Date.now());
 
   const activeTickets = tickets.filter(
     item => item.ticketType.status === 'active'
@@ -702,7 +706,7 @@ export default function AdminEventDetailsPage() {
   }
 
   const canPublish =
-    editable &&
+    event.status === 'draft' &&
     activeTickets.length > 0 &&
     issues.length === 0;
 
@@ -830,6 +834,7 @@ export default function AdminEventDetailsPage() {
         <EventForm
           key={event.eventId + ':' + event.updatedAt}
           editing
+          publishedEditing={event.status === 'published'}
           initialValues={restoreEventForm(managed)}
           onSubmit={saveEvent}
         />
@@ -1216,7 +1221,7 @@ export default function AdminEventDetailsPage() {
             )}
           </section>
 
-          {editable && (
+          {event.status === 'draft' && (
             <section className="space-y-4 rounded-2xl border bg-white p-5 sm:p-6">
               <h2 className="flex items-center gap-2 text-lg font-semibold">
                 <Globe className="h-5 w-5" />

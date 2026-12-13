@@ -128,7 +128,8 @@ export function buildTicketConfiguration(
   );
 
   requireField(
-    event.status === 'draft',
+    event.status === 'draft' ||
+      event.status === 'published',
     'eventStatus'
   );
 
@@ -421,7 +422,16 @@ export function assertTicketAllocation(
         invitationSettings.maxAcceptedInvitations > 0 &&
         invitationSettings.maxAcceptedInvitations <=
           event.capacity.online + event.capacity.offline &&
-        invitationSettings.acceptedInvitationCount === 0,
+        Number.isSafeInteger(
+          invitationSettings.acceptedInvitationCount
+        ) &&
+        invitationSettings.acceptedInvitationCount >= 0 &&
+        invitationSettings.acceptedInvitationCount <=
+          invitationSettings.maxAcceptedInvitations &&
+        (
+          event.status !== 'draft' ||
+          invitationSettings.acceptedInvitationCount === 0
+        ),
       'invitationSettings'
     );
   }
@@ -461,8 +471,11 @@ export function assertTicketAllocation(
     );
 
     requireField(
-      inventory.reservedQuantity === 0 &&
-        inventory.issuedQuantity === 0,
+      event.status === 'published' ||
+        (
+          inventory.reservedQuantity === 0 &&
+          inventory.issuedQuantity === 0
+        ),
       'existingTicketActivity'
     );
 
