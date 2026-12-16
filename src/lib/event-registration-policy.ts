@@ -133,11 +133,20 @@ export function hashEventPolicy(
     .digest('hex');
 }
 
-export function buildEventRegistrationPlan(
+export type EventTicketEligibilityInput = Pick<
+  EventRegistrationInput,
+  | 'eventSlug'
+  | 'ticketTypeId'
+  | 'quantity'
+  | 'currency'
+  | 'expectedUnitAmountMinor'
+>;
+
+export function buildEventTicketEligibilityPlan(
   event: EventRecord,
   ticket: EventTicketType,
   inventory: EventTicketInventory,
-  input: EventRegistrationInput,
+  input: EventTicketEligibilityInput,
   purchaserUid: string | null,
   now: Timestamp
 ): EventRegistrationPlan {
@@ -212,17 +221,6 @@ export function buildEventRegistrationPlan(
     purchaserUid !== null ||
     event.allowGuestRegistration,
     'GUEST_REGISTRATION_DISABLED'
-  );
-
-  // The purchaser must accept the current
-  // canonical event policies.
-
-  ensure(
-    input.termsHash ===
-      hashEventPolicy(event.terms) &&
-    input.refundPolicyHash ===
-      hashEventPolicy(event.refundPolicy),
-    'EVENT_POLICIES_CHANGED'
   );
 
   // Ticket identity and parent ownership.
@@ -304,8 +302,7 @@ export function buildEventRegistrationPlan(
     Number.isSafeInteger(input.quantity) &&
     input.quantity >= 1 &&
     input.quantity <= ticket.maxPerOrder &&
-    input.quantity <= event.maxTicketsPerOrder &&
-    input.participants.length === input.quantity,
+    input.quantity <= event.maxTicketsPerOrder,
     'TICKET_QUANTITY_EXCEEDED'
   );
 
@@ -433,4 +430,35 @@ export function buildEventRegistrationPlan(
         ? reservationExpiresAt
         : null,
   };
+}
+
+export function buildEventRegistrationPlan(
+  event: EventRecord,
+  ticket: EventTicketType,
+  inventory: EventTicketInventory,
+  input: EventRegistrationInput,
+  purchaserUid: string | null,
+  now: Timestamp
+): EventRegistrationPlan {
+  const plan = buildEventTicketEligibilityPlan(
+    event,
+    ticket,
+    inventory,
+    input,
+    purchaserUid,
+    now
+  );
+
+  ensure(
+    input.termsHash === hashEventPolicy(event.terms) &&
+    input.refundPolicyHash === hashEventPolicy(event.refundPolicy),
+    'EVENT_POLICIES_CHANGED'
+  );
+
+  ensure(
+    input.participants.length === input.quantity,
+    'TICKET_QUANTITY_EXCEEDED'
+  );
+
+  return plan;
 }

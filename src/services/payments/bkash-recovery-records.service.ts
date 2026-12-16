@@ -1,6 +1,10 @@
 import 'server-only';
 
 import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   validateBkashAccountSnapshot,
 } from '@/services/payments/bkash-manual-provider.service';
 
@@ -29,7 +33,7 @@ import {
 import {
   isValidEventDocumentId,
   isValidInventoryCounters,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -134,10 +138,7 @@ export async function readAuthorizedBkashRecoveryRecords(
     order.totalAmountMinor <= 0 ||
     item.totalAmountMinor !==
       order.totalAmountMinor ||
-    calculateTicketTotalMinor(
-      item.unitAmountMinor,
-      item.quantity
-    ) !== order.totalAmountMinor
+    !isValidEventOrderFinancials(order)
   ) {
     return invalid();
   }

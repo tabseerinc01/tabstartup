@@ -1,6 +1,15 @@
 import 'server-only';
 
 import {
+  prepareEventPromoTransition,
+  EventPromoRedemptionError,
+} from '@/services/event-promo-redemption.service';
+
+import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   BKASH_REVIEW_WINDOW_MS,
 } from '@/lib/bkash-review-policy';
 
@@ -38,7 +47,7 @@ import {
 
 import {
   isValidInventoryCounters,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -329,7 +338,8 @@ export async function readRecoveryBkashReviewTransaction(
     return invalid();
   }
 
-  const order = orderSnap.data()!;
+  const order =
+    orderSnap.data() as import('@/lib/event-types').EventOrder;
 
   const event =
     eventSnap.data() as EventRecord;
@@ -388,10 +398,7 @@ export async function readRecoveryBkashReviewTransaction(
     ) ||
     item.unitAmountMinor <= 0 ||
     item.totalAmountMinor !== amount ||
-    calculateTicketTotalMinor(
-      item.unitAmountMinor,
-      item.quantity
-    ) !== amount
+    !isValidEventOrderFinancials(order)
   ) {
     return invalid();
   }
@@ -633,6 +640,26 @@ export async function readRecoveryBkashReviewTransaction(
     timestampMs(event.endsAt) > nowMs;
 
   const approvalBlockers: string[] = [];
+
+  try {
+    await prepareEventPromoTransition(
+      tx,
+      db,
+      {
+        order,
+        reservation,
+        targetStatus: 'consumed',
+        recovery: true,
+        now: Timestamp.now(),
+      }
+    );
+  } catch (error) {
+    if (error instanceof EventPromoRedemptionError) {
+      approvalBlockers.push(error.code);
+    } else {
+      throw error;
+    }
+  }
 
   if (!eventEligible) {
     approvalBlockers.push(

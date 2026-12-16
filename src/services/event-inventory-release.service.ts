@@ -1,5 +1,16 @@
 import 'server-only';
 
+import type { EventOrder } from '@/lib/event-types';
+
+import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
+  prepareEventPromoTransition,
+  applyEventPromoTransition,
+} from '@/services/event-promo-redemption.service';
+
 import {
   Timestamp,
   type Transaction,
@@ -400,6 +411,45 @@ export async function prepareEventInventoryRelease(
       nowMs
     );
 
+  const promoOrderRef = db
+    .collection(EVENT_COLLECTIONS.orders)
+    .doc(input.orderId);
+
+  const promoOrderSnap = await tx.get(promoOrderRef);
+
+  if (!promoOrderSnap.exists) {
+    return invalid();
+  }
+
+  const promoOrder = promoOrderSnap.data() as EventOrder;
+
+  if (
+    promoOrder.schemaVersion !== EVENT_SCHEMA_VERSION ||
+    promoOrder.orderId !== input.orderId ||
+    promoOrder.eventId !== input.eventId ||
+    promoOrder.reservationId !== input.reservationId ||
+    promoOrder.organizerType !== 'platform' ||
+    promoOrder.organizerId !== PLATFORM_EVENT_ORGANIZER_ID ||
+    promoOrder.paymentRequired !== true ||
+    !isValidEventOrderFinancials(promoOrder) ||
+    promoOrder.items[0].ticketTypeId !== input.ticketTypeId ||
+    promoOrder.items[0].quantity !== input.quantity
+  ) {
+    return invalid();
+  }
+
+  const promoTransition =
+    await prepareEventPromoTransition(
+      tx,
+      db,
+      {
+        order: promoOrder,
+        reservation,
+        targetStatus: 'released',
+        now: input.now,
+      }
+    );
+
   const auditRef = db
     .collection(EVENT_COLLECTIONS.auditLogs)
     .doc();
@@ -425,6 +475,8 @@ export async function prepareEventInventoryRelease(
   };
 
   return {
+    promoTransition,
+
     reservation,
 
     nextInventory,
@@ -479,6 +531,11 @@ export function applyEventInventoryRelease(
   tx: Transaction,
   plan: InventoryReleasePlan
 ): void {
+  applyEventPromoTransition(
+    tx,
+    plan.promoTransition
+  );
+
   tx.update(
     plan.refs.reservation,
     plan.reservationUpdate

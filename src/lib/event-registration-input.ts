@@ -50,6 +50,9 @@ export interface EventRegistrationInput {
 
   expectedUnitAmountMinor: number;
 
+  promoCode?: string;
+  expectedPayableAmountMinor?: number;
+
   idempotencyKey: string;
 }
 
@@ -286,6 +289,36 @@ function readIdempotencyKey(
   return key;
 }
 
+function readRegistrationPromoCode(
+  value: unknown
+): string {
+  const code = requiredText(
+    value,
+    'promoCode',
+    32
+  ).toUpperCase();
+
+  requireField(
+    /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code),
+    'promoCode'
+  );
+
+  return code;
+}
+
+function readExpectedPromoPayable(
+  value: unknown
+): number {
+  requireField(
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0,
+    'expectedPayableAmountMinor'
+  );
+
+  return value;
+}
+
 export function validateEventRegistrationInput(
   value: unknown
 ): EventRegistrationInput {
@@ -307,6 +340,8 @@ export function validateEventRegistrationInput(
       'termsHash',
       'refundPolicyHash',
       'expectedUnitAmountMinor',
+      'promoCode',
+      'expectedPayableAmountMinor',
       'idempotencyKey',
     ],
     'registration'
@@ -333,6 +368,12 @@ export function validateEventRegistrationInput(
     isValidEventDocumentId(ticketTypeId) &&
     !/^__.*__$/.test(ticketTypeId),
     'ticketTypeId'
+  );
+
+  requireField(
+    (input.promoCode === undefined) ===
+    (input.expectedPayableAmountMinor === undefined),
+    'promoCode'
   );
 
   const quantity = input.quantity;
@@ -399,6 +440,18 @@ export function validateEventRegistrationInput(
       readExpectedUnitAmount(
         input.expectedUnitAmountMinor
       ),
+
+    ...(input.promoCode !== undefined
+      ? {
+          promoCode: readRegistrationPromoCode(
+            input.promoCode
+          ),
+          expectedPayableAmountMinor:
+            readExpectedPromoPayable(
+              input.expectedPayableAmountMinor
+            ),
+        }
+      : {}),
 
     idempotencyKey: readIdempotencyKey(
       input.idempotencyKey

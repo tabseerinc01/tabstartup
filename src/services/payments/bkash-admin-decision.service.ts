@@ -1,6 +1,11 @@
 import 'server-only';
 
 import {
+  prepareEventPromoTransition,
+  applyEventPromoTransition,
+} from '@/services/event-promo-redemption.service';
+
+import {
   issueConfirmedEventTickets,
 } from '@/services/event-ticket-issuance.service';
 
@@ -514,6 +519,18 @@ export async function decideAdminBkashPayment(
             nowMs
           );
 
+        const promoTransition =
+          await prepareEventPromoTransition(
+            tx,
+            adminDb,
+            {
+              order,
+              reservation,
+              targetStatus: 'consumed',
+              now,
+            }
+          );
+
         // Recheck the review deadline after
         // all approval-specific reads.
         const finalNowMs = Date.now();
@@ -528,6 +545,11 @@ export async function decideAdminBkashPayment(
         }
 
         // Approval reads complete.
+
+        applyEventPromoTransition(
+          tx,
+          promoTransition
+        );
 
         queueEventEmailsSafely(
           tx,

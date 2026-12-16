@@ -1,6 +1,12 @@
 import 'server-only';
 
 import {
+  prepareEventPromoTransition,
+  applyEventPromoTransition,
+  EventPromoRedemptionError,
+} from '@/services/event-promo-redemption.service';
+
+import {
   issueConfirmedEventTickets,
 } from '@/services/event-ticket-issuance.service';
 
@@ -379,6 +385,19 @@ export async function decideAdminBkashRecovery(
         context.uid;
 
       if (approving) {
+        const promoBlocker =
+          review.approvalBlockers.find(
+            blocker =>
+              blocker.startsWith('PROMO_') ||
+              blocker === 'INVALID_PROMO_COUNTERS'
+          );
+
+        if (promoBlocker) {
+          throw new EventPromoRedemptionError(
+            promoBlocker
+          );
+        }
+
         if (
           review.approvalBlockers.length > 0 ||
           event.endsAt.toMillis() <= nowMs ||
@@ -513,6 +532,19 @@ export async function decideAdminBkashRecovery(
             nowMs
           );
 
+        const promoTransition =
+          await prepareEventPromoTransition(
+            tx,
+            adminDb,
+            {
+              order,
+              reservation,
+              targetStatus: 'consumed',
+              recovery: true,
+              now,
+            }
+          );
+
         // Recheck event eligibility after
         // all recovery approval reads.
         const finalNowMs = Date.now();
@@ -530,6 +562,11 @@ export async function decideAdminBkashRecovery(
         }
 
         // Approval reads complete.
+
+        applyEventPromoTransition(
+          tx,
+          promoTransition
+        );
 
         queueEventEmailsSafely(
           tx,

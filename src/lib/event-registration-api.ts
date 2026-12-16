@@ -19,6 +19,10 @@ import {
   isEventRegistrationEnabled,
 } from '@/lib/event-registration-access';
 
+import {
+  EventPromoRedemptionError,
+} from '@/services/event-promo-redemption.service';
+
 const responseHeaders = {
   'Cache-Control': 'private, no-store, max-age=0',
   'Vary': 'Authorization, Cookie',
@@ -99,6 +103,27 @@ export function registrationApiFailure(
       'INVALID_REGISTRATION_INPUT',
       error.field
     );
+  }
+
+  if (error instanceof EventPromoRedemptionError) {
+    switch (error.code) {
+      case 'PROMO_NOT_AVAILABLE':
+      case 'PROMO_TICKET_NOT_ELIGIBLE':
+      case 'PROMO_DISCOUNT_NOT_AVAILABLE':
+      case 'PROMO_USAGE_LIMIT_EXCEEDED':
+      case 'PROMO_PRICE_CHANGED':
+      case 'PROMO_REDEMPTION_CONFLICT':
+        return registrationApiError(
+          409,
+          error.code
+        );
+
+      default:
+        return registrationApiError(
+          500,
+          'REGISTRATION_SERVICE_UNAVAILABLE'
+        );
+    }
   }
 
   if (error instanceof EventRegistrationError) {

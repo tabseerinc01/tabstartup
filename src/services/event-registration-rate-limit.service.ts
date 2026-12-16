@@ -19,6 +19,7 @@ const LIMITS = {
   marketing_page_view: 120,
   guest_session: 30,
   registration: 20,
+  promo_validation: 30,
   order_status: 120,
   payment_checkout: 20,
   bkash_instructions: 30,

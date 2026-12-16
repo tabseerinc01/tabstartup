@@ -111,7 +111,7 @@ export async function GET(
       currency: order.currency,
 
       unitAmountMinor:
-        item.unitAmountMinor,
+        item.totalAmountMinor / item.quantity,
 
       status: ticket.status,
 

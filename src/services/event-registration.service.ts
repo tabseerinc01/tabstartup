@@ -1,6 +1,12 @@
 import 'server-only';
 
 import {
+  prepareEventPromoRedemption,
+  applyEventPromoRedemption,
+  EventPromoRedemptionError,
+} from '@/services/event-promo-redemption.service';
+
+import {
   createHash,
   timingSafeEqual,
 } from 'node:crypto';
@@ -309,17 +315,12 @@ export async function acceptEventInvitation(
   );
 }
 
-async function executeEventRegistration(
-  rawInput: unknown,
-  access: RegistrationAccessContext,
-  invitationAccess: InvitationRegistrationAccess | null
-): Promise<EventRegistrationResult> {
-  const input =
-    validateEventRegistrationInput(rawInput);
-
-  const { adminDb, adminAuth } =
-    getFirebaseAdmin();
-
+export async function resolveEventRegistrationActor(
+  access: RegistrationAccessContext
+): Promise<{
+  purchaserUid: string | null;
+  actorScope: string;
+}> {
   let purchaserUid: string | null = null;
 
   let actorScope: string;
@@ -350,79 +351,19 @@ async function executeEventRegistration(
       `guest:${sha256(access.guestSessionSecret)}`;
   }
 
-  if (invitationAccess !== null) {
-    ensure(
-      purchaserUid !== null &&
-        input.quantity === 1 &&
-        input.participants.length === 1 &&
-        input.currency === null &&
-        input.expectedUnitAmountMinor === 0 &&
-        input.participants[0].email === input.purchaserEmail,
-      'REGISTRATION_DATA_INVALID'
-    );
-  }
+  return {
+    purchaserUid,
+    actorScope,
+  };
+}
 
-  const requestId = sha256(
-    JSON.stringify(
-      invitationAccess === null
-        ? [
-            'event-registration-v1',
-            actorScope,
-            input.eventSlug,
-            input.idempotencyKey,
-          ]
-        : [
-            'event-invitation-registration-v1',
-            invitationAccess.invitationId,
-            actorScope,
-          ]
-    )
-  );
-
-  const invitationRef =
-    invitationAccess === null
-      ? null
-      : adminDb
-          .collection(EVENT_COLLECTIONS.invitations)
-          .doc(invitationAccess.invitationId);
-
-  const requestHash = sha256(
-    JSON.stringify(input)
-  );
-
-  const requestRef = adminDb
-    .collection(EVENT_COLLECTIONS.registrationRequests)
-    .doc(requestId);
-
-  const slugRef = adminDb
-    .collection(EVENT_COLLECTIONS.slugs)
-    .doc(input.eventSlug);
-
-  const orderRef = adminDb
-    .collection(EVENT_COLLECTIONS.orders)
-    .doc();
-
-  const reservationRef = adminDb
-    .collection(EVENT_COLLECTIONS.reservations)
-    .doc();
-
-  const paymentOrderRef = adminDb
-    .collection(PAYMENT_COLLECTIONS.orders)
-    .doc();
-
-  const paymentRef = adminDb
-    .collection(PAYMENT_COLLECTIONS.payments)
-    .doc();
-
-  const registrationRefs = input.participants.map(
-    () => adminDb
-      .collection(EVENT_COLLECTIONS.registrations)
-      .doc()
-  );
-
-  return adminDb.runTransaction(async tx => {
-    // Recheck authenticated identity inside transaction.
-
+export async function revalidateEventRegistrationActor(
+  tx: import('firebase-admin/firestore').Transaction,
+  adminDb: ReturnType<typeof getFirebaseAdmin>['adminDb'],
+  adminAuth: ReturnType<typeof getFirebaseAdmin>['adminAuth'],
+  access: RegistrationAccessContext,
+  purchaserUid: string | null
+): Promise<string | null> {
     let verifiedEmail: string | null = null;
 
     if (purchaserUid !== null) {
@@ -493,6 +434,112 @@ async function executeEventRegistration(
       verifiedEmail =
         decoded.email.trim().toLowerCase();
 
+    }
+
+
+  return verifiedEmail;
+}
+
+async function executeEventRegistration(
+  rawInput: unknown,
+  access: RegistrationAccessContext,
+  invitationAccess: InvitationRegistrationAccess | null
+): Promise<EventRegistrationResult> {
+  const input =
+    validateEventRegistrationInput(rawInput);
+
+  const { adminDb, adminAuth } =
+    getFirebaseAdmin();
+
+  const {
+    purchaserUid,
+    actorScope,
+  } = await resolveEventRegistrationActor(access);
+
+  if (invitationAccess !== null) {
+    ensure(
+      purchaserUid !== null &&
+        input.quantity === 1 &&
+        input.participants.length === 1 &&
+        input.currency === null &&
+        input.expectedUnitAmountMinor === 0 &&
+        input.promoCode === undefined &&
+        input.participants[0].email === input.purchaserEmail,
+      'REGISTRATION_DATA_INVALID'
+    );
+  }
+
+  const requestId = sha256(
+    JSON.stringify(
+      invitationAccess === null
+        ? [
+            'event-registration-v1',
+            actorScope,
+            input.eventSlug,
+            input.idempotencyKey,
+          ]
+        : [
+            'event-invitation-registration-v1',
+            invitationAccess.invitationId,
+            actorScope,
+          ]
+    )
+  );
+
+  const invitationRef =
+    invitationAccess === null
+      ? null
+      : adminDb
+          .collection(EVENT_COLLECTIONS.invitations)
+          .doc(invitationAccess.invitationId);
+
+  const requestHash = sha256(
+    JSON.stringify(input)
+  );
+
+  const requestRef = adminDb
+    .collection(EVENT_COLLECTIONS.registrationRequests)
+    .doc(requestId);
+
+  const slugRef = adminDb
+    .collection(EVENT_COLLECTIONS.slugs)
+    .doc(input.eventSlug);
+
+  const orderRef = adminDb
+    .collection(EVENT_COLLECTIONS.orders)
+    .doc();
+
+  const reservationRef = adminDb
+    .collection(EVENT_COLLECTIONS.reservations)
+    .doc();
+
+  const paymentOrderRef = adminDb
+    .collection(PAYMENT_COLLECTIONS.orders)
+    .doc();
+
+  const paymentRef = adminDb
+    .collection(PAYMENT_COLLECTIONS.payments)
+    .doc();
+
+  const registrationRefs = input.participants.map(
+    () => adminDb
+      .collection(EVENT_COLLECTIONS.registrations)
+      .doc()
+  );
+
+  return adminDb.runTransaction(async tx => {
+    // Recheck authenticated identity inside transaction.
+
+    const verifiedEmail =
+      await revalidateEventRegistrationActor(
+        tx,
+        adminDb,
+        adminAuth,
+        access,
+        purchaserUid
+      );
+
+    if (purchaserUid !== null) {
       ensure(
         input.purchaserEmail === verifiedEmail,
         'ACCOUNT_ACCESS_DENIED'
@@ -793,7 +840,7 @@ async function executeEventRegistration(
 
     const now = Timestamp.now();
 
-    const plan = buildEventRegistrationPlan(
+    let plan = buildEventRegistrationPlan(
       event,
       ticket,
       inventory,
@@ -822,6 +869,74 @@ async function executeEventRegistration(
           adminDb
         );
       }
+    }
+
+    let promoPlan: Awaited<
+      ReturnType<typeof prepareEventPromoRedemption>
+    > | null = null;
+
+    if (input.promoCode !== undefined) {
+      if (
+        invitation !== null ||
+        ticket.pricingType !== 'paid' ||
+        !plan.payment.paymentRequired ||
+        input.expectedPayableAmountMinor === undefined
+      ) {
+        throw new EventPromoRedemptionError(
+          'PROMO_TICKET_NOT_ELIGIBLE'
+        );
+      }
+
+      promoPlan = await prepareEventPromoRedemption(
+        tx,
+        adminDb,
+        {
+          eventId,
+          ticketTypeId: ticket.ticketTypeId,
+          orderId: orderRef.id,
+          reservationId: reservationRef.id,
+          code: input.promoCode,
+          currency: plan.payment.currency,
+          quantity: input.quantity,
+          unitAmountMinor: plan.item.unitAmountMinor,
+          expectedPayableAmountMinor:
+            input.expectedPayableAmountMinor,
+          now,
+        }
+      );
+
+      const payable =
+        promoPlan.discount.payableAmountMinor;
+
+      plan = {
+        ...plan,
+
+        item: {
+          ...plan.item,
+          totalAmountMinor: payable,
+        },
+
+        payment: payable === 0
+          ? {
+              paymentRequired: false,
+              currency: null,
+              provider: null,
+              verificationMode: null,
+              totalAmountMinor: 0,
+            }
+          : {
+              ...plan.payment,
+              totalAmountMinor: payable,
+            },
+
+        reservationExpiresAt: payable === 0
+          ? now
+          : plan.reservationExpiresAt,
+
+        orderExpiresAt: payable === 0
+          ? null
+          : plan.orderExpiresAt,
+      };
     }
 
     const paid = plan.payment.paymentRequired;
@@ -907,6 +1022,10 @@ async function executeEventRegistration(
 
       items: [plan.item],
 
+      ...(promoPlan !== null
+        ? { promoDiscount: promoPlan.discount }
+        : {}),
+
       reservationId: reservationRef.id,
 
       successfulPaymentId: null,
@@ -946,6 +1065,12 @@ async function executeEventRegistration(
           };
 
     const reservation: EventReservation = {
+      ...(promoPlan !== null
+        ? {
+            promoRedemptionId:
+              promoPlan.redemption.redemptionId,
+          }
+        : {}),
       reservationId: reservationRef.id,
 
       eventId,
@@ -1039,6 +1164,10 @@ async function executeEventRegistration(
     }
 
     // All reads are complete before writes begin.
+
+    if (promoPlan !== null) {
+      applyEventPromoRedemption(tx, promoPlan);
+    }
 
     queueEventEmailsSafely(
       tx,

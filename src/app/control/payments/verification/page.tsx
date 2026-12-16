@@ -90,10 +90,27 @@ function dateTime(value: number | null) {
   }).format(new Date(value));
 }
 
+function paymentErrorLabel(code: string): string {
+  switch (code) {
+    case 'PROMO_USAGE_LIMIT_EXCEEDED':
+      return 'The promo code usage limit has been reached. Payment approval is blocked';
+
+    case 'INVALID_PROMO_COUNTERS':
+    case 'PROMO_REDEMPTION_CONFLICT':
+    case 'PROMO_RECORD_REVIEW_REQUIRED':
+      return 'Promo redemption records require administrative review';
+
+    default:
+      return code;
+  }
+}
+
 function errorMessage(error: unknown) {
-  return error instanceof Error
-    ? error.message
-    : 'PAYMENT_REQUEST_FAILED';
+  return paymentErrorLabel(
+    error instanceof Error
+      ? error.message
+      : 'PAYMENT_REQUEST_FAILED'
+  );
 }
 
 function validId(value: string) {
@@ -936,7 +953,7 @@ function VerificationDashboard({
 
               {details.approvalBlockers.map(blocker => (
                 <p key={blocker} className="mt-1">
-                  {blocker}
+                  {paymentErrorLabel(blocker)}
                 </p>
               ))}
 

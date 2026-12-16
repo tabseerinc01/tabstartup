@@ -1,6 +1,10 @@
 import 'server-only';
 
 import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   readConfirmedEventTickets,
 } from '@/services/event-confirmed-ticket-reader.service';
 
@@ -52,7 +56,7 @@ import {
 
 import {
   isValidEventDocumentId,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -378,10 +382,7 @@ export async function getAuthorizedEventOrder(
         item.quantity > 20 ||
         !Number.isSafeInteger(item.unitAmountMinor) ||
         item.unitAmountMinor < 0 ||
-        calculateTicketTotalMinor(
-          item.unitAmountMinor,
-          item.quantity
-        ) !== item.totalAmountMinor ||
+        !isValidEventOrderFinancials(order) ||
         item.totalAmountMinor !==
           order.totalAmountMinor
       ) {
@@ -470,6 +471,28 @@ export async function getAuthorizedEventOrder(
 
         totalAmountMinor:
           order.totalAmountMinor,
+
+        ...(order.promoDiscount !== undefined
+          ? {
+              promoDiscount: {
+                code: order.promoDiscount.code,
+
+                currency: order.promoDiscount.currency,
+
+                originalUnitAmountMinor:
+                  order.promoDiscount.originalUnitAmountMinor,
+
+                originalTotalAmountMinor:
+                  order.promoDiscount.originalTotalAmountMinor,
+
+                discountAmountMinor:
+                  order.promoDiscount.discountAmountMinor,
+
+                payableAmountMinor:
+                  order.promoDiscount.payableAmountMinor,
+              },
+            }
+          : {}),
 
         items: [{
           ticketTypeId: item.ticketTypeId,

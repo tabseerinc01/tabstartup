@@ -43,6 +43,21 @@ type RegistrationResponse = {
   replayed: boolean;
 };
 
+type PromoQuote = {
+  code: string;
+  currency: Currency;
+  quantity: number;
+  originalUnitAmountMinor: number;
+  originalTotalAmountMinor: number;
+  discountAmountMinor: number;
+  payableAmountMinor: number;
+};
+
+type AppliedPromo = {
+  fingerprint: string;
+  quote: PromoQuote;
+};
+
 type Attempt = {
   fingerprint: string;
   key: string;
@@ -52,6 +67,27 @@ const fieldClass =
   'w-full rounded-lg border bg-background px-3 py-2 text-sm';
 
 const errorMessages: Record<string, string> = {
+  PROMO_NOT_AVAILABLE:
+    'This promo code is invalid, inactive or expired.',
+
+  PROMO_TICKET_NOT_ELIGIBLE:
+    'This promo code does not apply to the selected ticket.',
+
+  PROMO_DISCOUNT_NOT_AVAILABLE:
+    'This discount is unavailable for the selected currency.',
+
+  PROMO_USAGE_LIMIT_EXCEEDED:
+    'This promo code has insufficient remaining ticket usage.',
+
+  PROMO_PRICE_CHANGED:
+    'The discount has changed. Please apply the promo code again.',
+
+  PROMO_REDEMPTION_CONFLICT:
+    'The promo code could not be safely processed.',
+
+  EMAIL_VERIFICATION_REQUIRED:
+    'Please verify your account email before registering.',
+
   EVENT_POLICIES_CHANGED:
     'Event policies have changed. Reload the page and review them.',
 
@@ -188,6 +224,17 @@ export function EventRegistrationForm({
   const [error, setError] =
     useState('');
 
+  const [promoCode, setPromoCode] = useState('');
+
+  const [appliedPromo, setAppliedPromo] =
+    useState<AppliedPromo | null>(null);
+
+  const [promoBusy, setPromoBusy] = useState(false);
+
+  const [promoError, setPromoError] = useState('');
+
+  const promoLock = useRef(false);
+
   const submitLock = useRef(false);
 
   const attempt = useRef<Attempt | null>(null);
@@ -227,7 +274,41 @@ export function EventRegistrationForm({
   const totalAmountMinor =
     unitAmountMinor * quantity;
 
+  const promoFingerprint = JSON.stringify({
+    eventSlug: event.slug,
+    ticketTypeId: ticket.ticketTypeId,
+    currency,
+    quantity,
+    unitAmountMinor,
+    actor: user?.uid ?? 'guest',
+    code: promoCode.trim().toUpperCase(),
+  });
+
+  const validPromo =
+    !isFree &&
+    appliedPromo?.fingerprint === promoFingerprint
+      ? appliedPromo.quote
+      : null;
+
+  const discountAmountMinor =
+    validPromo?.discountAmountMinor ?? 0;
+
+  const payableAmountMinor =
+    totalAmountMinor - discountAmountMinor;
+
+  const promoNeedsValidation =
+    !isFree &&
+    promoCode.trim() !== '' &&
+    validPromo === null;
+
+  function invalidatePromoQuote() {
+    setAppliedPromo(null);
+    setPromoError('');
+    setError('');
+  }
+
   function changeQuantity(value: number) {
+    invalidatePromoQuote();
     const next = Math.max(
       1,
       Math.min(value, maxQuantity)
@@ -251,6 +332,12 @@ export function EventRegistrationForm({
 
     if (!next) return;
 
+    invalidatePromoQuote();
+
+    if (next.pricingType === 'free') {
+      setPromoCode('');
+    }
+
     setTicketId(value);
 
     const nextQuantity = Math.min(
@@ -264,6 +351,11 @@ export function EventRegistrationForm({
     setParticipants(previous =>
       previous.slice(0, nextQuantity)
     );
+  }
+
+  function changeCurrency(value: Currency) {
+    invalidatePromoQuote();
+    setCurrency(value);
   }
 
   function updateParticipant(
@@ -280,6 +372,150 @@ export function EventRegistrationForm({
     );
   }
 
+  async function getRegistrationHeaders(): Promise<
+    Record<string, string>
+  > {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  const currentUser =
+    auth.currentUser;
+
+  if (currentUser !== user) {
+    throw new Error('UNAUTHENTICATED');
+  }
+
+  if (user) {
+    if (!user.emailVerified || !user.email) {
+      throw new Error('EMAIL_VERIFICATION_REQUIRED');
+    }
+
+    headers.Authorization =
+      `Bearer ${await user.getIdToken()}`;
+  } else {
+    const guestResponse = await fetch(
+      '/api/events/guest-session',
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      }
+    );
+
+    await readApiResponse(guestResponse);
+  }
+
+
+    return headers;
+  }
+
+  async function applyPromo() {
+    if (
+      promoLock.current ||
+      submitLock.current ||
+      !authReady ||
+      isFree
+    ) {
+      return;
+    }
+
+    const code = promoCode.trim().toUpperCase();
+
+    setPromoError('');
+    setAppliedPromo(null);
+
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) {
+      setPromoError('Enter a valid promo code.');
+      return;
+    }
+
+    if (!user && !event.allowGuestRegistration) {
+      setPromoError(
+        errorMessages.GUEST_REGISTRATION_DISABLED
+      );
+      return;
+    }
+
+    promoLock.current = true;
+    setPromoBusy(true);
+
+    try {
+      const headers = await getRegistrationHeaders();
+
+      const response = await fetch(
+        '/api/events/promos/validate',
+        {
+          method: 'POST',
+          headers,
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: JSON.stringify({
+            eventSlug: event.slug,
+            ticketTypeId: ticket.ticketTypeId,
+            quantity,
+            currency,
+            expectedUnitAmountMinor: unitAmountMinor,
+            promoCode: code,
+          }),
+        }
+      );
+
+      const quote =
+        await readApiResponse<PromoQuote>(response);
+
+      if (
+        !quote ||
+        quote.code !== code ||
+        quote.currency !== currency ||
+        quote.quantity !== quantity ||
+        quote.originalUnitAmountMinor !== unitAmountMinor ||
+        quote.originalTotalAmountMinor !== totalAmountMinor ||
+        !Number.isSafeInteger(quote.discountAmountMinor) ||
+        !Number.isSafeInteger(quote.payableAmountMinor) ||
+        quote.discountAmountMinor <= 0 ||
+        quote.discountAmountMinor > totalAmountMinor ||
+        quote.payableAmountMinor < 0 ||
+        quote.payableAmountMinor !==
+          totalAmountMinor - quote.discountAmountMinor
+      ) {
+        throw new Error('INVALID_PROMO_QUOTE');
+      }
+
+      if (auth.currentUser !== user) {
+        throw new Error('UNAUTHENTICATED');
+      }
+
+      setAppliedPromo({
+        fingerprint: promoFingerprint,
+        quote,
+      });
+    } catch (failure) {
+      const code =
+        failure instanceof Error
+          ? failure.message
+          : '';
+
+      setPromoError(
+        errorMessages[code] ??
+        'Unable to validate the promo code. Please try again.'
+      );
+    } finally {
+      promoLock.current = false;
+      setPromoBusy(false);
+    }
+  }
+
+  function removePromo() {
+    if (promoLock.current || submitLock.current) {
+      return;
+    }
+
+    setPromoCode('');
+    setAppliedPromo(null);
+    setPromoError('');
+  }
+
   async function submit(
     submitEvent: FormEvent<HTMLFormElement>
   ) {
@@ -287,6 +523,7 @@ export function EventRegistrationForm({
 
     if (
       submitLock.current ||
+      promoLock.current ||
       !authReady ||
       !acceptedTerms
     ) {
@@ -306,42 +543,29 @@ export function EventRegistrationForm({
       return;
     }
 
+    if (promoNeedsValidation) {
+      setError(
+        'Apply or remove the promo code before continuing.'
+      );
+      return;
+    }
+
+    if (
+      !Number.isSafeInteger(payableAmountMinor) ||
+      payableAmountMinor < 0 ||
+      payableAmountMinor > totalAmountMinor
+    ) {
+      setError('Invalid payable amount.');
+      return;
+    }
+
     submitLock.current = true;
 
     setBusy(true);
     setError('');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-
-      const currentUser =
-        auth.currentUser;
-
-      if (currentUser !== user) {
-        throw new Error('UNAUTHENTICATED');
-      }
-
-      if (user) {
-        if (!user.emailVerified || !user.email) {
-          throw new Error('EMAIL_VERIFICATION_REQUIRED');
-        }
-
-        headers.Authorization =
-          `Bearer ${await user.getIdToken()}`;
-      } else {
-        const guestResponse = await fetch(
-          '/api/events/guest-session',
-          {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-          }
-        );
-
-        await readApiResponse(guestResponse);
-      }
+      const headers = await getRegistrationHeaders();
 
       const payload = {
         eventSlug: event.slug,
@@ -371,6 +595,14 @@ export function EventRegistrationForm({
 
         expectedUnitAmountMinor:
           unitAmountMinor,
+
+        ...(validPromo !== null
+          ? {
+              promoCode: validPromo.code,
+              expectedPayableAmountMinor:
+                validPromo.payableAmountMinor,
+            }
+          : {}),
       };
 
       const fingerprint = JSON.stringify({
@@ -442,7 +674,7 @@ export function EventRegistrationForm({
   return (
     <form onSubmit={submit}>
       <fieldset
-        disabled={busy || !authReady}
+        disabled={busy || promoBusy || !authReady}
         className="grid gap-6 lg:grid-cols-[1fr_340px]"
       >
         <div className="space-y-6">
@@ -514,7 +746,7 @@ export function EventRegistrationForm({
                     className={fieldClass}
                     value={currency}
                     onChange={e =>
-                      setCurrency(
+                      changeCurrency(
                         e.target.value as Currency
                       )
                     }
@@ -688,6 +920,102 @@ export function EventRegistrationForm({
             </div>
 
             {!isFree && (
+              <div className="space-y-3 border-t pt-4">
+                <label
+                  htmlFor="event-promo-code"
+                  className="text-sm font-medium"
+                >
+                  Promo Code (Optional)
+                </label>
+
+                <div className="flex gap-2">
+                  <input
+                    id="event-promo-code"
+                    type="text"
+                    className={fieldClass + ' min-w-0 uppercase'}
+                    placeholder="Enter promo code"
+                    maxLength={32}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={promoCode}
+                    readOnly={validPromo !== null}
+                    onChange={e => {
+                      setPromoCode(e.target.value.toUpperCase());
+                      setAppliedPromo(null);
+                      setPromoError('');
+                      setError('');
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+
+                        if (!validPromo && promoCode.trim()) {
+                          void applyPromo();
+                        }
+                      }
+                    }}
+                  />
+
+                  {validPromo === null && (
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        promoBusy ||
+                        !authReady ||
+                        !promoCode.trim()
+                      }
+                      onClick={() => void applyPromo()}
+                      className="shrink-0 rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-50"
+                    >
+                      {promoBusy ? 'Checking...' : 'Apply'}
+                    </button>
+                  )}
+                </div>
+
+                {promoCode.trim() !== '' && (
+                  <button
+                    type="button"
+                    disabled={busy || promoBusy}
+                    onClick={() => {
+                      removePromo();
+                      setError('');
+                    }}
+                    className="text-sm text-muted-foreground underline"
+                  >
+                    Remove promo code
+                  </button>
+                )}
+
+                {validPromo !== null && (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"
+                  >
+                    Promo code applied successfully.
+                    {' '}
+                    You save {formatMoney(discountAmountMinor, currency)}.
+                  </p>
+                )}
+
+                {promoError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
+                  >
+                    {promoError}
+                  </p>
+                )}
+
+                {promoNeedsValidation && !promoError && !promoBusy && (
+                  <p className="text-xs text-muted-foreground">
+                    Apply or remove the promo code before continuing.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {payableAmountMinor > 0 && (
               <div className="flex justify-between text-sm">
                 <span>Payment method</span>
 
@@ -697,15 +1025,43 @@ export function EventRegistrationForm({
               </div>
             )}
 
+            {validPromo !== null && (
+              <div className="space-y-3 border-t pt-4 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span>Original subtotal</span>
+                  <span>
+                    {formatMoney(totalAmountMinor, currency)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-3 text-green-700">
+                  <span>Promo discount ({validPromo.code})</span>
+                  <span>
+                    -{formatMoney(discountAmountMinor, currency)}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-between border-t pt-4 font-semibold">
-              <span>Total</span>
+              <span>Total payable</span>
 
               <span>
                 {isFree
                   ? 'Free'
-                  : formatMoney(totalAmountMinor, currency)}
+                  : formatMoney(payableAmountMinor, currency)}
               </span>
             </div>
+
+            {validPromo !== null && payableAmountMinor === 0 && (
+              <p
+                role="status"
+                className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"
+              >
+                Your promo discount covers the full ticket price.
+                No payment is required.
+              </p>
+            )}
 
             {error && (
               <p
@@ -720,6 +1076,8 @@ export function EventRegistrationForm({
               type="submit"
               disabled={
                 busy ||
+                promoBusy ||
+                promoNeedsValidation ||
                 !authReady ||
                 !acceptedTerms ||
                 (!user && !event.allowGuestRegistration)
@@ -728,7 +1086,7 @@ export function EventRegistrationForm({
             >
               {busy
                 ? 'Processing...'
-                : isFree
+                : payableAmountMinor === 0
                   ? 'Confirm registration'
                   : 'Continue to payment'}
             </button>

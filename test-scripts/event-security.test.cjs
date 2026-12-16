@@ -170,6 +170,7 @@ const permissions = [
   'event:cancel',
   'event:archive',
   'event:manage_tickets',
+  'event:manage_promos',
   'event:manage_inventory',
   'event:manage_participants',
   'event:manage_checkins',
@@ -1086,7 +1087,19 @@ test(
       payment.PAYMENT_COLLECTIONS
     );
 
-    assert.equal(paymentNames.length, 7);
+    assert.deepEqual(
+      [...paymentNames].sort(),
+      [
+        'paymentOrders',
+        'payments',
+        'paymentManualSubmissions',
+        'paymentTransactionClaims',
+        'paymentWebhookEvents',
+        'paymentRefunds',
+        'paymentAuditLogs',
+        'paymentProviderSettings',
+      ].sort()
+    );
 
     assert.equal(
       new Set(paymentNames).size,

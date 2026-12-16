@@ -15,6 +15,14 @@ import {
   EventInputError,
 } from '@/lib/event-management-input';
 
+import {
+  EventPromoInputError,
+} from '@/lib/event-promo-input';
+
+import {
+  EventPromoManagementError,
+} from '@/services/event-promo-management.service';
+
 const MAX_BODY_BYTES = 512 * 1024;
 
 const responseHeaders = {
@@ -216,6 +224,28 @@ export function eventApiFailure(
       error.status,
       error.code
     );
+  }
+
+  if (error instanceof EventPromoInputError) {
+    return failure(400, error.message, error.field);
+  }
+
+  if (error instanceof EventPromoManagementError) {
+    switch (error.code) {
+      case 'PROMO_NOT_FOUND':
+        return failure(404, error.code);
+
+      case 'INVALID_PROMO_TICKET':
+        return failure(400, error.code);
+
+      case 'PROMO_ALREADY_EXISTS':
+      case 'PROMO_VERSION_CONFLICT':
+      case 'PROMO_LIMIT_BELOW_USAGE':
+        return failure(409, error.code);
+
+      default:
+        return failure(500, 'EVENT_SERVICE_UNAVAILABLE');
+    }
   }
 
   if (error instanceof EventInputError) {

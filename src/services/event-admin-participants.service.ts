@@ -1,6 +1,10 @@
 import 'server-only';
 
 import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   Timestamp,
   FieldPath,
 } from 'firebase-admin/firestore';
@@ -105,6 +109,14 @@ export interface AdminEventParticipant {
   orderStatus: EventOrder['status'];
 
   unitAmountMinor: number;
+
+  pricingCurrency: 'BDT' | 'USD' | null;
+
+  promoCode: string | null;
+
+  unitDiscountAmountMinor: number;
+
+  unitPayableAmountMinor: number;
 
   orderTotalAmountMinor: number;
 
@@ -261,8 +273,7 @@ function projectParticipant(
     item.unitAmountMinor < 0 ||
     !Number.isSafeInteger(item.totalAmountMinor) ||
     !Number.isSafeInteger(order.totalAmountMinor) ||
-    item.totalAmountMinor !==
-      item.quantity * item.unitAmountMinor ||
+    !isValidEventOrderFinancials(order) ||
     order.totalAmountMinor !==
       item.totalAmountMinor
   ) {
@@ -381,6 +392,22 @@ function projectParticipant(
 
     unitAmountMinor:
       item.unitAmountMinor,
+
+    pricingCurrency:
+      order.promoDiscount?.currency ??
+      order.currency,
+
+    promoCode:
+      order.promoDiscount?.code ?? null,
+
+    unitDiscountAmountMinor:
+      order.promoDiscount
+        ? order.promoDiscount.discountAmountMinor /
+          item.quantity
+        : 0,
+
+    unitPayableAmountMinor:
+      item.totalAmountMinor / item.quantity,
 
     orderTotalAmountMinor:
       order.totalAmountMinor,

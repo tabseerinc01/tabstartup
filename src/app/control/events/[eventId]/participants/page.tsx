@@ -128,7 +128,10 @@ function exportParticipants(
       'Ticket type',
       'Payment required',
       'Currency',
-      'Individual ticket price',
+      'Original ticket price',
+      'Promo code',
+      'Discount per ticket',
+      'Payable per ticket',
       'Order status',
       'Ticket number',
       'Ticket status',
@@ -146,8 +149,11 @@ function exportParticipants(
       item.registrationStatus,
       item.ticketName,
       item.paymentRequired ? 'Yes' : 'No',
-      item.currency,
+      item.pricingCurrency,
       (item.unitAmountMinor / 100).toFixed(2),
+      item.promoCode ?? '',
+      (item.unitDiscountAmountMinor / 100).toFixed(2),
+      (item.unitPayableAmountMinor / 100).toFixed(2),
       item.orderStatus,
       item.ticket?.ticketNumber,
       item.ticket?.status,
@@ -801,10 +807,16 @@ function ParticipantDashboard({
 
                 <p className="text-sm">
                   {money(
-                    item.unitAmountMinor,
-                    item.currency
+                    item.unitPayableAmountMinor,
+                    item.pricingCurrency
                   )}
                 </p>
+
+                {item.promoCode && (
+                  <p className="text-xs text-emerald-700">
+                    Promo: {item.promoCode}
+                  </p>
+                )}
 
                 <p className="text-xs text-muted-foreground">
                   Order: {label(item.orderStatus)}
@@ -841,12 +853,26 @@ function ParticipantDashboard({
                     ['Organization', item.organization ?? '—'],
                     ['Designation', item.designation ?? '—'],
                     ['Purchaser email', item.purchaserEmail],
-                    ['Payment provider', item.provider ?? 'Free'],
+                    ['Original ticket price', money(
+                      item.unitAmountMinor,
+                      item.pricingCurrency
+                    )],
+                    ['Promo code', item.promoCode ?? '—'],
+                    ['Discount per ticket', money(
+                      item.unitDiscountAmountMinor,
+                      item.pricingCurrency
+                    )],
+                    ['Payable per ticket', money(
+                      item.unitPayableAmountMinor,
+                      item.pricingCurrency
+                    )],
+                    ['Payment required', item.paymentRequired ? 'Yes' : 'No'],
+                    ['Payment provider', item.provider ?? 'Not required'],
                     ['Order status', label(item.orderStatus)],
                     ['Order quantity', item.orderQuantity],
-                    ['Order total', money(
+                    ['Order total payable', money(
                       item.orderTotalAmountMinor,
-                      item.currency
+                      item.pricingCurrency
                     )],
                     ['Registered at', dateTime(item.registeredAtMs)],
                     ['Confirmed at', dateTime(item.confirmedAtMs)],

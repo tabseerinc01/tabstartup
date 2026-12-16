@@ -1,6 +1,10 @@
 import 'server-only';
 
 import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   Timestamp,
   type Transaction,
   type Firestore,
@@ -23,7 +27,7 @@ import {
 import {
   isValidEventDocumentId,
   isValidInventoryCounters,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -147,10 +151,7 @@ export async function readEventPaymentTransaction(
     order.totalAmountMinor <= 0 ||
     item.totalAmountMinor !==
       order.totalAmountMinor ||
-    calculateTicketTotalMinor(
-      item.unitAmountMinor,
-      item.quantity
-    ) !== order.totalAmountMinor
+    !isValidEventOrderFinancials(order)
   ) {
     return invalid();
   }

@@ -63,6 +63,15 @@ type CustomerEventTicket = {
   issuedAtMs: number;
 };
 
+type OrderPromoDiscount = {
+  code: string;
+  currency: Currency;
+  originalUnitAmountMinor: number;
+  originalTotalAmountMinor: number;
+  discountAmountMinor: number;
+  payableAmountMinor: number;
+};
+
 type EventOrder = {
   orderId: string;
   eventId: string;
@@ -71,6 +80,7 @@ type EventOrder = {
   currency: Currency | null;
   provider: 'tabedge' | 'bkash_manual' | null;
   totalAmountMinor: number;
+  promoDiscount?: OrderPromoDiscount;
   items: OrderItem[];
   tickets: CustomerEventTicket[];
   expiresAtMs: number | null;
@@ -271,12 +281,55 @@ function readOrder(
     item.quantity > 20 ||
     !Number.isSafeInteger(item.unitAmountMinor) ||
     item.unitAmountMinor < 0 ||
-    item.totalAmountMinor !==
-      item.unitAmountMinor * item.quantity ||
+    !Number.isSafeInteger(item.totalAmountMinor) ||
+    item.totalAmountMinor < 0 ||
     item.totalAmountMinor !==
       order.totalAmountMinor
   ) {
     throw new Error('INVALID_ORDER_RESPONSE');
+  }
+
+  const originalTotalAmountMinor =
+    item.unitAmountMinor * item.quantity;
+
+  if (!Number.isSafeInteger(originalTotalAmountMinor)) {
+    throw new Error('INVALID_ORDER_RESPONSE');
+  }
+
+  const promo = order.promoDiscount;
+
+  if (promo === undefined) {
+    if (
+      originalTotalAmountMinor !== order.totalAmountMinor ||
+      order.paymentRequired !== (originalTotalAmountMinor > 0)
+    ) {
+      throw new Error('INVALID_ORDER_RESPONSE');
+    }
+  } else {
+    if (
+      !promo ||
+      typeof promo !== 'object' ||
+      typeof promo.code !== 'string' ||
+      !/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(promo.code) ||
+      !['BDT', 'USD'].includes(promo.currency) ||
+      promo.originalUnitAmountMinor !== item.unitAmountMinor ||
+      promo.originalTotalAmountMinor !== originalTotalAmountMinor ||
+      !Number.isSafeInteger(promo.discountAmountMinor) ||
+      promo.discountAmountMinor <= 0 ||
+      promo.discountAmountMinor > originalTotalAmountMinor ||
+      promo.discountAmountMinor % item.quantity !== 0 ||
+      !Number.isSafeInteger(promo.payableAmountMinor) ||
+      promo.payableAmountMinor !==
+        originalTotalAmountMinor - promo.discountAmountMinor ||
+      promo.payableAmountMinor !== order.totalAmountMinor ||
+      order.paymentRequired !== (promo.payableAmountMinor > 0) ||
+      (
+        order.paymentRequired &&
+        order.currency !== promo.currency
+      )
+    ) {
+      throw new Error('INVALID_ORDER_RESPONSE');
+    }
   }
 
   if (
@@ -974,24 +1027,66 @@ export function EventOrderStatus({
 
             <p className="font-medium">
               {formatMoney(
-                item.totalAmountMinor,
-                order.currency
+                order.promoDiscount?.originalTotalAmountMinor ??
+                  item.totalAmountMinor,
+                order.promoDiscount?.currency ??
+                  order.currency
               )}
             </p>
           </div>
         ))}
 
+        {order.promoDiscount && (
+          <div className="space-y-3 border-b pb-4 text-sm">
+            <div className="flex justify-between gap-3">
+              <span>Original subtotal</span>
+
+              <span>
+                {formatMoney(
+                  order.promoDiscount.originalTotalAmountMinor,
+                  order.promoDiscount.currency
+                )}
+              </span>
+            </div>
+
+            <div className="flex justify-between gap-3 text-green-700">
+              <span>
+                Promo discount ({order.promoDiscount.code})
+              </span>
+
+              <span>
+                -{formatMoney(
+                  order.promoDiscount.discountAmountMinor,
+                  order.promoDiscount.currency
+                )}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="flex justify-between text-lg font-semibold">
-          <span>Total</span>
+          <span>Total payable</span>
 
           <span>
             {formatMoney(
               order.totalAmountMinor,
-              order.currency
+              order.promoDiscount?.currency ??
+                order.currency
             )}
           </span>
         </div>
       </section>
+
+      {order.promoDiscount &&
+        order.totalAmountMinor === 0 && (
+          <section
+            role="status"
+            className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+          >
+            Your promo discount covers the full ticket price.
+            No payment is required.
+          </section>
+        )}
 
       {(paymentPending || keepBkashPaymentMounted || recoveryAvailable) && (
         <section className="space-y-5 rounded-2xl border bg-card p-6">

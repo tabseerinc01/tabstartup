@@ -798,6 +798,16 @@ export default function AdminEventDetailsPage() {
 
           {!editing && (
             <Link
+              href={pagePath + '/promos'}
+              className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-medium"
+            >
+              <Ticket className="h-4 w-4" />
+              Manage Promo Codes
+            </Link>
+          )}
+
+          {!editing && (
+            <Link
               href={pagePath + '/participants'}
               className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-medium"
             >

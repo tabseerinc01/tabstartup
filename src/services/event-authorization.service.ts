@@ -45,6 +45,7 @@ export type EventManagementPermission =
   | 'event:cancel'
   | 'event:archive'
   | 'event:manage_tickets'
+  | 'event:manage_promos'
   | 'event:manage_inventory'
   | 'event:manage_participants'
   | 'event:manage_checkins'
@@ -64,6 +65,7 @@ const EVENT_MANAGEMENT_PERMISSIONS:
       'event:cancel',
       'event:archive',
       'event:manage_tickets',
+      'event:manage_promos',
       'event:manage_inventory',
       'event:manage_participants',
       'event:manage_checkins',

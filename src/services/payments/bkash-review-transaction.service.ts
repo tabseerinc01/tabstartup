@@ -1,6 +1,10 @@
 import 'server-only';
 
 import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
+import {
   BKASH_REVIEW_WINDOW_MS,
 } from '@/lib/bkash-review-policy';
 
@@ -34,7 +38,7 @@ import {
 
 import {
   isValidInventoryCounters,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -326,7 +330,8 @@ export async function readPendingBkashReviewTransaction(
     return invalid();
   }
 
-  const order = orderSnap.data()!;
+  const order =
+    orderSnap.data() as import('@/lib/event-types').EventOrder;
 
   const event =
     eventSnap.data() as EventRecord;
@@ -385,10 +390,7 @@ export async function readPendingBkashReviewTransaction(
     ) ||
     item.unitAmountMinor <= 0 ||
     item.totalAmountMinor !== amount ||
-    calculateTicketTotalMinor(
-      item.unitAmountMinor,
-      item.quantity
-    ) !== amount
+    !isValidEventOrderFinancials(order)
   ) {
     return invalid();
   }

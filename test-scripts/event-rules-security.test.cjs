@@ -48,6 +48,10 @@ const eventCollections = [
   'eventTickets',
   'eventCheckIns',
   'eventAuditLogs',
+  'eventEmailOutbox',
+  'eventInvitations',
+  'eventPromoCodes',
+  'eventPromoRedemptions',
 ];
 
 const paymentCollections = [
@@ -58,6 +62,7 @@ const paymentCollections = [
   'paymentWebhookEvents',
   'paymentRefunds',
   'paymentAuditLogs',
+  'paymentProviderSettings',
 ];
 
 const protectedCollections = [
@@ -908,11 +913,11 @@ async function main() {
         () => deleteObject(privateAsset)
       );
 
-      // Existing profile storage write behavior.
+      // Profile image mutations are server-only.
 
       if (name === 'Startup User') {
-        await allowed(
-          'Existing profile owner upload preserved',
+        await storageDenied(
+          'Profile owner direct upload blocked',
           () => uploadBytes(
             ref(storage, profilePath),
             imageBytes,

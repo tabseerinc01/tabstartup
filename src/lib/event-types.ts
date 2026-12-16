@@ -47,6 +47,8 @@ export const EVENT_COLLECTIONS = {
   auditLogs: 'eventAuditLogs',
   emailOutbox: 'eventEmailOutbox',
   invitations: 'eventInvitations',
+  promoCodes: 'eventPromoCodes',
+  promoRedemptions: 'eventPromoRedemptions',
 } as const;
 
 export const EVENT_MODES = [
@@ -431,6 +433,8 @@ export interface EventOrderBase {
 
   items: EventOrderItem[];
 
+  promoDiscount?: EventPromoDiscountSnapshot;
+
   status: PaymentOrderStatus;
 
   reservationId: string;
@@ -507,6 +511,8 @@ export interface EventReservationItem {
 }
 
 export interface EventReservation {
+  promoRedemptionId?: string;
+
   reservationId: string;
   eventId: string;
   orderId: string;
@@ -610,6 +616,8 @@ export type EventAuditAction =
   | 'ticket_revoked'
   | 'ticket_checked_in'
   | 'refund_requested'
+  | 'promo_code_created'
+  | 'promo_code_updated'
   | 'refund_completed';
 
 export interface EventAuditLog {
@@ -632,4 +640,77 @@ export interface EventAuditLog {
   reason: string | null;
 
   createdAt: Timestamp;
+}
+
+
+export type EventPromoDiscount =
+  | {
+      type: 'percentage';
+      percentage: number;
+    }
+  | {
+      type: 'fixed';
+      bdtAmountMinor: number;
+      usdAmountMinor: number;
+    };
+
+export interface EventPromoCode {
+  promoCodeId: string;
+  eventId: string;
+  code: string;
+  discount: EventPromoDiscount;
+  ticketTypeIds: string[] | null;
+  active: boolean;
+  maxUses: number | null;
+  reservedUses: number;
+  consumedUses: number;
+
+  reservedDiscountMinor: {
+    BDT: number;
+    USD: number;
+  };
+
+  consumedDiscountMinor: {
+    BDT: number;
+    USD: number;
+  };
+  startsAt: Timestamp | null;
+  expiresAt: Timestamp | null;
+  createdByUid: string;
+  updatedByUid: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  schemaVersion: typeof EVENT_SCHEMA_VERSION;
+}
+
+export interface EventPromoDiscountSnapshot {
+  promoCodeId: string;
+  code: string;
+  currency: 'BDT' | 'USD';
+  originalUnitAmountMinor: number;
+  originalTotalAmountMinor: number;
+  discountAmountMinor: number;
+  payableAmountMinor: number;
+}
+
+export type EventPromoRedemptionStatus =
+  | 'reserved'
+  | 'consumed'
+  | 'released';
+
+export interface EventPromoRedemption {
+  redemptionId: string;
+  promoCodeId: string;
+  eventId: string;
+  orderId: string;
+  reservationId: string;
+  ticketTypeId: string;
+  quantity: number;
+  discount: EventPromoDiscountSnapshot;
+  status: EventPromoRedemptionStatus;
+  consumedAt: Timestamp | null;
+  releasedAt: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  schemaVersion: typeof EVENT_SCHEMA_VERSION;
 }

@@ -1,5 +1,9 @@
 import 'server-only';
 
+import {
+  isValidEventOrderFinancials,
+} from '@/lib/event-order-financial-validation';
+
 import type { EventRecord, EventOrder } from '@/lib/event-types';
 
 import {
@@ -36,7 +40,7 @@ import {
 
 import {
   isValidEventDocumentId,
-  calculateTicketTotalMinor,
+
 } from '@/lib/event-validation';
 
 import {
@@ -243,14 +247,10 @@ export async function expireUnpaidEventReservation(
         return invalid();
       }
 
-      const total =
-        calculateTicketTotalMinor(
-          item.unitAmountMinor,
-          item.quantity
-        );
+      const total = order.totalAmountMinor;
 
       if (
-        total !== order.totalAmountMinor
+        !isValidEventOrderFinancials(order)
       ) {
         return invalid();
       }
