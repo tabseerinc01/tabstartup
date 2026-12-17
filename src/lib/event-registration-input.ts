@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { normalizeWhatsAppContact } from './phone-number';
+
 import type {
   EventParticipant,
 } from '@/lib/event-types';
@@ -27,7 +29,9 @@ export class EventRegistrationInputError
 }
 
 export type RegistrationParticipantInput =
-  Omit<EventParticipant, 'uid'>;
+  Omit<EventParticipant, 'uid' | 'whatsappNumber'> & {
+    whatsappNumber?: string;
+  };
 
 export interface EventRegistrationInput {
   eventSlug: string;
@@ -191,6 +195,18 @@ function normalizePhone(
   return phone;
 }
 
+function normalizeWhatsAppNumber(
+  value: unknown,
+  field: string
+): string {
+  const raw = requiredText(value, field, 40);
+  try {
+    return normalizeWhatsAppContact(raw);
+  } catch {
+    throw new EventRegistrationInputError(field);
+  }
+}
+
 function readParticipant(
   value: unknown,
   index: number
@@ -208,6 +224,7 @@ function readParticipant(
       'fullName',
       'email',
       'phone',
+      'whatsappNumber',
       'organization',
       'designation',
     ],
@@ -230,6 +247,15 @@ function readParticipant(
       participant.phone,
       `${field}.phone`
     ),
+
+    ...(participant.whatsappNumber === undefined
+      ? {}
+      : {
+          whatsappNumber: normalizeWhatsAppNumber(
+            participant.whatsappNumber,
+            `${field}.whatsappNumber`
+          ),
+        }),
 
     organization: optionalText(
       participant.organization,

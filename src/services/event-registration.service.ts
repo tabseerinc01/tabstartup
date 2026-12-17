@@ -55,6 +55,7 @@ import {
 
 import {
   validateEventRegistrationInput,
+  EventRegistrationInputError,
 } from '@/lib/event-registration-input';
 
 import {
@@ -666,6 +667,16 @@ async function executeEventRegistration(
         existingOrder,
         true
       );
+    }
+
+    // Legacy payloads may replay an existing request,
+    // but must never create a new registration.
+    for (const [index, participant] of input.participants.entries()) {
+      if (!participant.whatsappNumber) {
+        throw new EventRegistrationInputError(
+          `participants.${index}.whatsappNumber`
+        );
+      }
     }
 
     // Resolve canonical event identity.

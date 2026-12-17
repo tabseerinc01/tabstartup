@@ -349,6 +349,7 @@ export interface EventParticipant {
   fullName: string;
   email: string;
   phone: string | null;
+  whatsappNumber?: string | null;
 
   organization: string | null;
   designation: string | null;

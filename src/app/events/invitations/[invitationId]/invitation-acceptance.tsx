@@ -1,5 +1,7 @@
 'use client';
 
+import { isValidWhatsAppContact } from '@/lib/phone-number';
+
 import {
   useEffect,
   useRef,
@@ -380,6 +382,9 @@ function AuthenticatedInvitation({
   const [phone, setPhone] =
     useState('');
 
+  const [whatsappNumber, setWhatsappNumber] =
+    useState('');
+
   const [organization, setOrganization] =
     useState('');
 
@@ -536,6 +541,13 @@ function AuthenticatedInvitation({
       return;
     }
 
+    if (!isValidWhatsAppContact(whatsappNumber)) {
+      setError(
+        'Please enter a valid WhatsApp number. Example: 01712345678 or +8801712345678.'
+      );
+      return;
+    }
+
     lockRef.current = true;
 
     setBusy(true);
@@ -563,6 +575,7 @@ function AuthenticatedInvitation({
             fullName: fullName.trim(),
             email: details.guestEmail,
             phone: phone.trim(),
+            whatsappNumber: whatsappNumber.trim(),
             organization: organization.trim(),
             designation: designation.trim(),
           },
@@ -828,7 +841,7 @@ function AuthenticatedInvitation({
 
                   <label className="block space-y-1">
                     <span className="text-sm font-medium">
-                      Phone Number
+                      Mobile Number (optional)
                     </span>
 
                     <input
@@ -838,6 +851,24 @@ function AuthenticatedInvitation({
                       className={fieldClass}
                       onChange={e =>
                         setPhone(e.target.value)
+                      }
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-sm font-medium">
+                      WhatsApp Number (required)
+                    </span>
+
+                    <input
+                      required
+                      type="tel"
+                      maxLength={40}
+                      placeholder="01712345678 or +8801712345678"
+                      value={whatsappNumber}
+                      className={fieldClass}
+                      onChange={e =>
+                        setWhatsappNumber(e.target.value)
                       }
                     />
                   </label>

@@ -87,6 +87,8 @@ export interface AdminEventParticipant {
 
   phone: string | null;
 
+  whatsappNumber: string | null;
+
   organization: string | null;
 
   designation: string | null;
@@ -358,6 +360,11 @@ function projectParticipant(
     phone:
       optionalText(
         registration.participant.phone
+      ),
+
+    whatsappNumber:
+      optionalText(
+        registration.participant.whatsappNumber ?? null
       ),
 
     organization:

@@ -33,3 +33,28 @@ export function isValidPhoneNumber(input: unknown): boolean {
     return false;
   }
 }
+
+
+export function normalizeWhatsAppContact(input: unknown): string {
+  if (typeof input !== 'string' || input.trim().length > 40) {
+    throw new Error('INVALID_PHONE_NUMBER');
+  }
+
+  const raw = input.trim();
+  const compact = raw.replace(/[ ()-]/g, '');
+
+  return normalizePhoneNumber(
+    /^01[0-9]{9}$/.test(compact)
+      ? '+88' + compact
+      : raw
+  );
+}
+
+export function isValidWhatsAppContact(input: unknown): boolean {
+  try {
+    normalizeWhatsAppContact(input);
+    return true;
+  } catch {
+    return false;
+  }
+}

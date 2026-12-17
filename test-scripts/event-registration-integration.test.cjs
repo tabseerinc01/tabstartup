@@ -597,6 +597,7 @@ async function main() {
           fullName: 'Test Participant ' + index,
           email,
           phone: null,
+          whatsappNumber: '+8801712345678',
           organization: null,
           designation: null,
         })
@@ -667,6 +668,29 @@ async function main() {
     0
   );
 
+  const missingWhatsApp = payload(freeId, null, 0);
+  delete missingWhatsApp.participants[0].whatsappNumber;
+
+  failure(await register(missingWhatsApp), 400);
+
+  pass('New registration without WhatsApp rejected');
+
+  for (const invalid of ['', '12345', '+99912345678', null]) {
+    const invalidPayload = payload(freeId, null, 0);
+    invalidPayload.participants[0].whatsappNumber = invalid;
+
+    failure(await register(invalidPayload), 400);
+  }
+
+  pass('Invalid WhatsApp numbers rejected');
+
+  assert.equal((await inventory(freeId)).issuedQuantity, 0);
+  assert.equal((await inventory(freeId)).reservedQuantity, 0);
+
+  pass('Invalid WhatsApp requests do not allocate inventory');
+
+  freePayload.participants[0].whatsappNumber = '01712345678';
+
   const free = success(
     await register(freePayload),
     201
@@ -683,6 +707,20 @@ async function main() {
 
   pass('Free registration confirmed atomically');
 
+  const contactRecords = await adminDb
+    .collection(C.registrations)
+    .where('orderId', '==', free.orderId)
+    .get();
+
+  assert.equal(contactRecords.size, 1);
+
+  const contact = contactRecords.docs[0].data().participant;
+
+  assert.equal(contact.whatsappNumber, '+8801712345678');
+  assert.equal(contact.phone, null);
+
+  pass('WhatsApp normalized and mobile remains optional');
+
   const replay = success(
     await register(freePayload)
   );
@@ -697,6 +735,29 @@ async function main() {
 
   pass('Duplicate request does not allocate twice');
 
+  const normalizedReplay = structuredClone(freePayload);
+  normalizedReplay.participants[0].whatsappNumber =
+    '+8801712345678';
+
+  const normalizedResult = success(
+    await register(normalizedReplay)
+  );
+
+  assert.equal(normalizedResult.orderId, free.orderId);
+  assert.equal(normalizedResult.replayed, true);
+
+  pass('Equivalent WhatsApp formats replay safely');
+
+  const changedWhatsApp = structuredClone(freePayload);
+  changedWhatsApp.participants[0].whatsappNumber =
+    '+8801812345678';
+
+  failure(await register(changedWhatsApp), 409);
+
+  assert.equal((await inventory(freeId)).issuedQuantity, 1);
+
+  pass('Changed WhatsApp with same key rejected');
+
   failure(
     await register({
       ...freePayload,
@@ -709,6 +770,106 @@ async function main() {
   );
 
   pass('Changed payload with same key rejected');
+
+  const legacyPayload = structuredClone(freePayload);
+  delete legacyPayload.participants[0].whatsappNumber;
+
+  const requestRecords = await adminDb
+    .collection(C.registrationRequests)
+    .where('orderId', '==', free.orderId)
+    .get();
+
+  assert.equal(requestRecords.size, 1);
+
+  const requestDoc = requestRecords.docs[0];
+  const originalRequestHash = requestDoc.data().requestHash;
+
+  const participantDoc = contactRecords.docs[0];
+  const originalParticipant = participantDoc.data().participant;
+
+  const legacyParticipant = { ...originalParticipant };
+  delete legacyParticipant.whatsappNumber;
+
+  const legacyHash = hash(JSON.stringify(legacyPayload));
+
+  assert.notEqual(legacyHash, originalRequestHash);
+
+  try {
+    const batch = adminDb.batch();
+
+    batch.update(requestDoc.ref, {
+      requestHash: legacyHash,
+    });
+
+    batch.update(participantDoc.ref, {
+      participant: legacyParticipant,
+    });
+
+    await batch.commit();
+
+    const legacyReplay = success(
+      await register(legacyPayload)
+    );
+
+    assert.equal(legacyReplay.orderId, free.orderId);
+    assert.equal(legacyReplay.replayed, true);
+
+    pass('Legacy registration without WhatsApp replays safely');
+
+    const changedLegacy = structuredClone(legacyPayload);
+    changedLegacy.participants[0].fullName = 'Changed Legacy Name';
+
+    failure(await register(changedLegacy), 409);
+
+    pass('Modified legacy request rejected');
+
+    failure(await register(freePayload), 409);
+
+    pass('Legacy request cannot be modified by adding WhatsApp');
+
+    assert.equal((await inventory(freeId)).issuedQuantity, 1);
+    assert.equal((await inventory(freeId)).reservedQuantity, 0);
+
+    pass('Legacy replay does not allocate duplicate inventory');
+
+  } finally {
+    const restore = adminDb.batch();
+
+    restore.update(requestDoc.ref, {
+      requestHash: originalRequestHash,
+    });
+
+    restore.update(participantDoc.ref, {
+      participant: originalParticipant,
+    });
+
+    await restore.commit();
+  }
+
+
+  // Isolate contact compatibility tests from the remaining suite.
+  // Reset only the registration rate-limit bucket in the emulator.
+  assert.equal(adminApp.options.projectId, 'demo-tabstartup');
+  assert.equal(
+    process.env.FIRESTORE_EMULATOR_HOST,
+    '127.0.0.1:8080'
+  );
+
+  const registrationRateLimitKey = require('node:crypto')
+    .createHmac('sha256', process.env.EVENT_REGISTRATION_SECRET)
+    .update(JSON.stringify([
+      'event-rate-limit-v1',
+      'registration',
+      '127.0.0.1',
+    ]))
+    .digest('hex');
+
+  await adminDb
+    .collection('eventRegistrationRateLimits')
+    .doc(registrationRateLimitKey)
+    .delete();
+
+  console.log('INFO: Emulator registration rate-limit bucket reset');
 
   const freeOrder = success(
     await readOrder(free.orderId)

@@ -603,6 +603,7 @@ async function main() {
           fullName: 'Test Participant ' + index,
           email,
           phone: null,
+          whatsappNumber: '+8801712345678',
           organization: null,
           designation: null,
         })

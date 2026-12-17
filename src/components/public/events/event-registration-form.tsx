@@ -1,5 +1,7 @@
 'use client';
 
+import { isValidWhatsAppContact } from '@/lib/phone-number';
+
 import {
   useEffect,
   useRef,
@@ -31,6 +33,7 @@ type Participant = {
   fullName: string;
   email: string;
   phone: string;
+  whatsappNumber: string;
   organization: string;
   designation: string;
 };
@@ -139,6 +142,7 @@ function emptyParticipant(): Participant {
     fullName: '',
     email: '',
     phone: '',
+    whatsappNumber: '',
     organization: '',
     designation: '',
   };
@@ -208,6 +212,12 @@ export function EventRegistrationForm({
 
   const [purchaserEmail, setPurchaserEmail] =
     useState('');
+
+  const [registerForSomeoneElse, setRegisterForSomeoneElse] =
+    useState(false);
+
+  const usePurchaserEmail =
+    quantity === 1 && !registerForSomeoneElse;
 
   const [acceptedTerms, setAcceptedTerms] =
     useState(false);
@@ -559,6 +569,19 @@ export function EventRegistrationForm({
       return;
     }
 
+    const invalidContactIndex = participants.findIndex(
+      item => !isValidWhatsAppContact(item.whatsappNumber)
+    );
+
+    if (invalidContactIndex !== -1) {
+      setError(
+        'Please enter a valid WhatsApp number for participant ' +
+        (invalidContactIndex + 1) +
+        '. Example: 01712345678 or +8801712345678.'
+      );
+      return;
+    }
+
     submitLock.current = true;
 
     setBusy(true);
@@ -578,8 +601,11 @@ export function EventRegistrationForm({
 
         participants: participants.map(item => ({
           fullName: item.fullName.trim(),
-          email: item.email.trim(),
+          email: usePurchaserEmail
+            ? (user?.email ?? purchaserEmail.trim())
+            : item.email.trim(),
           phone: item.phone.trim() || null,
+          whatsappNumber: item.whatsappNumber.trim(),
           organization:
             item.organization.trim() || null,
           designation:
@@ -789,7 +815,7 @@ export function EventRegistrationForm({
 
             <label className="block space-y-2">
               <span className="text-sm font-medium">
-                Purchaser email
+                {usePurchaserEmail ? 'Email address' : 'Purchaser email'}
               </span>
 
               <input
@@ -806,6 +832,19 @@ export function EventRegistrationForm({
             </label>
           </section>
 
+          {quantity === 1 && (
+            <label className="flex items-center gap-3 rounded-xl border bg-card p-4 text-sm">
+              <input
+                type="checkbox"
+                checked={registerForSomeoneElse}
+                onChange={e =>
+                  setRegisterForSomeoneElse(e.target.checked)
+                }
+              />
+              I am registering for someone else
+            </label>
+          )}
+
           {participants.map((participant, index) => (
             <section
               key={index}
@@ -818,10 +857,13 @@ export function EventRegistrationForm({
               {([
                 ['fullName', 'Full name', 'text', 150, true],
                 ['email', 'Email address', 'email', 254, true],
-                ['phone', 'Phone number (optional)', 'tel', 40, false],
+                ['phone', 'Mobile number (optional)', 'tel', 40, false],
+                ['whatsappNumber', 'WhatsApp number (required)', 'tel', 40, true],
                 ['organization', 'Organization (optional)', 'text', 200, false],
                 ['designation', 'Designation (optional)', 'text', 150, false],
-              ] as const).map(
+              ] as const).filter(
+                ([field]) => field !== 'email' || !usePurchaserEmail
+              ).map(
                 ([field, label, type, maxLength, required]) => (
                   <label
                     key={field}
@@ -836,6 +878,11 @@ export function EventRegistrationForm({
                       type={type}
                       required={required}
                       maxLength={maxLength}
+                      placeholder={
+                        field === 'whatsappNumber'
+                          ? '01712345678 or +8801712345678'
+                          : undefined
+                      }
                       value={participant[field]}
                       onChange={e =>
                         updateParticipant(
