@@ -1,3 +1,5 @@
+import { prepareEventTicketNumbers } from '@/services/event-ticket-number-allocation.service';
+
 import 'server-only';
 
 import {
@@ -1174,7 +1176,17 @@ async function executeEventRegistration(
       );
     }
 
-    // All reads are complete before writes begin.
+    const numberAllocation = !paid
+      ? await prepareEventTicketNumbers(
+          tx,
+          adminDb,
+          ticket.ticketNumberPrefix,
+          input.quantity,
+          now
+        )
+      : null;
+
+        // All reads are complete before writes begin.
 
     if (promoPlan !== null) {
       applyEventPromoRedemption(tx, promoPlan);
@@ -1200,6 +1212,7 @@ async function executeEventRegistration(
         tx,
         adminDb,
         {
+            numberAllocation,
           eventId,
 
           orderId: orderRef.id,

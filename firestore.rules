@@ -3,6 +3,16 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Private event ticket number allocation.
+    match /eventTicketNumberCounters/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /eventTicketNumberIndex/{document=**} {
+      allow read, write: if false;
+    }
+
+
     // --- Helper Functions ---
     
     function isSignedIn() {

@@ -1,8 +1,18 @@
 import 'server-only';
 
 import {
+  EVENT_TICKET_NUMBER_INDEX,
+  type EventTicketNumberAllocation,
+} from '@/services/event-ticket-number-allocation.service';
+
+import {
+  buildEventTicketQr,
+  getActiveEventTicketQrVersion,
+  hashEventTicketQr,
+} from '@/lib/event-ticket-qr';
+
+import {
   createHash,
-  randomBytes,
 } from 'node:crypto';
 
 import type {
@@ -31,6 +41,7 @@ export class EventTicketIssuanceError
 }
 
 type TicketIssuanceInput = {
+  numberAllocation?: EventTicketNumberAllocation;
   eventId: string;
 
   orderId: string;
@@ -130,10 +141,22 @@ export function issueConfirmedEventTickets(
     return invalid();
   }
 
+  const allocation = input.numberAllocation ?? null;
+
+  if (
+    allocation !== null &&
+    (
+      allocation.numbers.length !== expectedQuantity ||
+      new Set(allocation.numbers).size !== expectedQuantity
+    )
+  ) {
+    return invalid();
+  }
+
   const seen = new Set<string>();
 
   const tickets = registrations.map(
-    registration => {
+    (registration, index) => {
       if (
         !isValidEventDocumentId(
           registration.registrationId
@@ -164,16 +187,20 @@ export function issueConfirmedEventTickets(
       );
 
       const ticketNumber =
-        'TS-' +
-        ticketId.slice('ticket_'.length)
-          .toUpperCase();
+        allocation?.numbers[index] ??
+        (
+          'TS-' +
+          ticketId.slice('ticket_'.length)
+            .toUpperCase()
+        );
 
-      // Reserve the QR hash field for a future
-      // authenticated QR credential activation.
-      // No raw QR credential is persisted.
-      const qrTokenHash = createHash('sha256')
-        .update(randomBytes(32))
-        .digest('hex');
+      // Store only the hash of the secure QR credential.
+      const qrKeyVersion =
+        getActiveEventTicketQrVersion();
+
+      const qrTokenHash = hashEventTicketQr(
+        buildEventTicketQr(ticketId, qrKeyVersion)
+      );
 
       const ticket: EventIssuedTicket = {
         ticketId,
@@ -198,6 +225,7 @@ export function issueConfirmedEventTickets(
         status: 'issued',
 
         qrTokenHash,
+        qrKeyVersion,
 
         issuedAt: now,
 
@@ -215,7 +243,27 @@ export function issueConfirmedEventTickets(
   // Validate every registration before adding
   // ticket writes to the caller's transaction.
 
+  if (allocation !== null) {
+    tx.set(allocation.ref, allocation.data);
+  }
+
   for (const ticket of tickets) {
+    if (allocation !== null) {
+      const numberRef = db
+        .collection(EVENT_TICKET_NUMBER_INDEX)
+        .doc(ticket.ticketNumber);
+
+      tx.create(numberRef, {
+        ticketNumber: ticket.ticketNumber,
+        ticketId: ticket.ticketId,
+        eventId: ticket.eventId,
+        orderId: ticket.orderId,
+        ticketTypeId: ticket.ticketTypeId,
+        schemaVersion: 1,
+        createdAt: now,
+      });
+    }
+
     const ticketRef = db
       .collection(EVENT_COLLECTIONS.tickets)
       .doc(ticket.ticketId);

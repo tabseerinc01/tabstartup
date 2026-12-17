@@ -103,6 +103,7 @@ export async function GET(
 
       ticketName: ticket.ticketName,
 
+      ticketId: ticket.ticketId,
       ticketNumber: ticket.ticketNumber,
 
       attendanceMode:
@@ -116,6 +117,7 @@ export async function GET(
       status: ticket.status,
 
       issuedAtMs: ticket.issuedAtMs,
+      qrKeyVersion: ticket.qrKeyVersion,
     });
 
     return new Response(

@@ -1,14 +1,22 @@
 import 'server-only';
 
+import {
+  buildEventTicketQr,
+} from '@/lib/event-ticket-qr';
+
 import path from 'node:path';
 
 import PdfPrinter from 'pdfmake';
 
 import type {
   TDocumentDefinitions,
+  Content,
 } from 'pdfmake/interfaces';
 
+import { isEventTicketNumberCompatible } from '@/lib/event-ticket-number';
+
 export interface EventTicketPdfInput {
+  ticketId: string;
   eventTitle: string;
   startsAtMs: number;
   endsAtMs: number;
@@ -27,6 +35,7 @@ export interface EventTicketPdfInput {
   status: 'issued' | 'checked_in';
 
   issuedAtMs: number;
+  qrKeyVersion?: number;
 }
 
 function formatDate(
@@ -83,7 +92,8 @@ function validateInput(
     !validateText(input.eventTitle, 300) ||
     !validateText(input.participantName, 200) ||
     !validateText(input.ticketName, 200) ||
-    !/^TS-[A-F0-9]{64}$/.test(
+    !isEventTicketNumberCompatible(
+      input.ticketId,
       input.ticketNumber
     ) ||
     !validateText(input.timezone, 100) ||
@@ -128,6 +138,14 @@ export async function generateEventTicketPdf(
 ): Promise<Buffer> {
   validateInput(input);
 
+  const ticketId = input.ticketId;
+
+  const qrCredential =
+    input.attendanceMode !== 'offline' ||
+    input.qrKeyVersion === undefined
+      ? null
+      : buildEventTicketQr(ticketId, input.qrKeyVersion);
+
   const fontPath = path.join(
     process.cwd(),
     'src/assets/pdf-fonts/NotoSansBengali.ttf'
@@ -150,7 +168,7 @@ export async function generateEventTicketPdf(
   const document: TDocumentDefinitions = {
     pageSize: 'A5',
 
-    pageMargins: [28, 28, 28, 38],
+    pageMargins: [24, 18, 24, 26],
 
     info: {
       title: 'TabStartup Event Admission Ticket',
@@ -163,28 +181,28 @@ export async function generateEventTicketPdf(
       font: 'TicketFont',
       fontSize: 10,
       color: '#172033',
-      lineHeight: 1.15,
+      lineHeight: 1.0,
     },
 
     content: [
       {
         image: logoPath,
-        fit: [145, 45],
-        margin: [0, 0, 0, 12],
+        fit: [125, 32],
+        margin: [0, 0, 0, 6],
       },
 
       {
         text: 'OFFICIAL EVENT ADMISSION TICKET',
         fontSize: 9,
         color: '#475569',
-        margin: [0, 0, 0, 8],
+        margin: [0, 0, 0, 4],
       },
 
       {
         text: input.eventTitle,
-        fontSize: 21,
+        fontSize: 17,
         color: '#173B80',
-        margin: [0, 0, 0, 10],
+        margin: [0, 0, 0, 5],
       },
 
       {
@@ -194,7 +212,7 @@ export async function generateEventTicketPdf(
             : 'REGISTRATION CONFIRMED',
         color: '#15803D',
         fontSize: 11,
-        margin: [0, 0, 0, 15],
+        margin: [0, 0, 0, 7],
       },
 
       {
@@ -211,7 +229,7 @@ export async function generateEventTicketPdf(
                   input.startsAtMs,
                   input.timezone
                 ),
-                margin: [0, 2, 0, 8],
+                margin: [0, 2, 0, 4],
               },
               {
                 text: 'Event ends',
@@ -222,12 +240,12 @@ export async function generateEventTicketPdf(
                   input.endsAtMs,
                   input.timezone
                 ),
-                margin: [0, 2, 0, 8],
+                margin: [0, 2, 0, 4],
               },
               {
                 text: 'Timezone: ' + input.timezone,
                 fontSize: 9,
-                margin: [0, 0, 0, 8],
+                margin: [0, 0, 0, 4],
               },
               {
                 text: 'Venue / attendance',
@@ -242,11 +260,11 @@ export async function generateEventTicketPdf(
               },
             ],
             fillColor: '#F1F5F9',
-            margin: [9, 9, 9, 9],
+            margin: [6, 5, 6, 5],
           }]],
         },
         layout: 'noBorders',
-        margin: [0, 0, 0, 14],
+        margin: [0, 0, 0, 7],
       },
 
       {
@@ -256,8 +274,8 @@ export async function generateEventTicketPdf(
 
       {
         text: input.participantName,
-        fontSize: 17,
-        margin: [0, 3, 0, 12],
+        fontSize: 14,
+        margin: [0, 3, 0, 6],
       },
 
       {
@@ -293,8 +311,43 @@ export async function generateEventTicketPdf(
           },
         ],
         columnGap: 12,
-        margin: [0, 0, 0, 14],
+        margin: [0, 0, 0, 7],
       },
+
+      ...(qrCredential !== null ? [{
+        columns: [
+          {
+            width: 104,
+            qr: qrCredential,
+            fit: 96,
+            foreground: '#000000',
+            background: '#FFFFFF',
+          },
+          {
+            width: '*',
+            stack: [
+              {
+                text: 'SCAN FOR CHECK-IN',
+                fontSize: 11,
+                color: '#173B80',
+                margin: [0, 8, 0, 6],
+              },
+              {
+                text: 'Present this QR code at the event entrance.',
+                fontSize: 9,
+                color: '#475569',
+              },
+              {
+                text: 'Valid for one admission only.',
+                fontSize: 9,
+                margin: [0, 5, 0, 0],
+              },
+            ],
+          },
+        ],
+        columnGap: 12,
+        margin: [0, 0, 0, 6] as [number, number, number, number],
+      } satisfies Content] : []),
 
       {
         text: 'Unique ticket number',
@@ -302,13 +355,16 @@ export async function generateEventTicketPdf(
       },
 
       {
-        text: [
-          input.ticketNumber.slice(0, 35),
-          input.ticketNumber.slice(35),
-        ].join('\n'),
-        fontSize: 10,
+        text: input.ticketNumber.length === 12
+          ? input.ticketNumber
+          : [
+              input.ticketNumber.slice(0, 35),
+              input.ticketNumber.slice(35),
+            ].join('\n'),
+        fontSize: input.ticketNumber.length === 12 ? 18 : 10,
+        bold: input.ticketNumber.length === 12,
         color: '#173B80',
-        margin: [0, 4, 0, 12],
+        margin: [0, 3, 0, 5],
       },
 
       {
@@ -318,7 +374,7 @@ export async function generateEventTicketPdf(
         ),
         fontSize: 8,
         color: '#64748B',
-        margin: [0, 0, 0, 10],
+        margin: [0, 0, 0, 5],
       },
 
       {

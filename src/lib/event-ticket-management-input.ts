@@ -1,5 +1,9 @@
 import 'server-only';
 
+import {
+  isValidEventTicketPrefix,
+} from '@/lib/event-ticket-number';
+
 import { Timestamp } from 'firebase-admin/firestore';
 
 import {
@@ -134,6 +138,14 @@ export function buildTicketConfiguration(
   );
 
   const data = object(input, 'ticket');
+
+  const ticketNumberPrefix = data.ticketNumberPrefix;
+
+  requireField(
+    ticketNumberPrefix === undefined ||
+      isValidEventTicketPrefix(ticketNumberPrefix),
+    'ticketNumberPrefix'
+  );
 
   const attendanceMode =
     data.attendanceMode;
@@ -310,6 +322,9 @@ export function buildTicketConfiguration(
   );
 
   const ticketType: EventTicketType = {
+    ...(typeof ticketNumberPrefix === 'string'
+      ? { ticketNumberPrefix }
+      : {}),
     ticketTypeId,
     eventId: event.eventId,
 
@@ -389,6 +404,7 @@ export function assertTicketAllocation(
   );
 
   const seen = new Set<string>();
+  const seenPrefixes = new Set<string>();
 
   const totals = {
     online: 0,
@@ -456,6 +472,16 @@ export function assertTicketAllocation(
     );
 
     seen.add(ticketType.ticketTypeId);
+
+    if (ticketType.ticketNumberPrefix !== undefined) {
+      requireField(
+        isValidEventTicketPrefix(ticketType.ticketNumberPrefix) &&
+          !seenPrefixes.has(ticketType.ticketNumberPrefix),
+        'ticketNumberPrefix'
+      );
+
+      seenPrefixes.add(ticketType.ticketNumberPrefix);
+    }
 
     requireField(
       isAttendanceModeAllowed(

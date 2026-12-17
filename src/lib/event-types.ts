@@ -295,6 +295,7 @@ export type EventTicketPricing =
     };
 
 export interface EventTicketTypeBase {
+  ticketNumberPrefix?: string;
   ticketTypeId: string;
   eventId: string;
 
@@ -560,6 +561,7 @@ export interface EventIssuedTicket {
   status: EventIssuedTicketStatus;
 
   qrTokenHash: string;
+  qrKeyVersion?: number;
 
   issuedAt: Timestamp;
   checkedInAt: Timestamp | null;

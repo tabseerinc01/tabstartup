@@ -1,4 +1,19 @@
+import { isEventTicketNumberCompatible } from '@/lib/event-ticket-number';
+
 import 'server-only';
+
+import {
+  EVENT_TICKET_NUMBER_INDEX,
+} from '@/services/event-ticket-number-allocation.service';
+
+import {
+  SHORT_EVENT_TICKET_NUMBER_PATTERN,
+} from '@/lib/event-ticket-number';
+
+import {
+  buildEventTicketQr,
+  verifyEventTicketQrHash,
+} from '@/lib/event-ticket-qr';
 
 import {
   isValidEventOrderFinancials,
@@ -191,6 +206,7 @@ export async function readConfirmedEventTickets(
         attendanceMode: 'online' | 'offline';
         status: 'issued' | 'checked_in';
         issuedAtMs: number;
+        qrKeyVersion?: number;
       }> = [];
 
       if (order.status === 'fulfilled') {
@@ -337,12 +353,39 @@ export async function readConfirmedEventTickets(
               ticket.status !== 'issued' &&
               ticket.status !== 'checked_in'
             ) ||
-            ticket.ticketNumber !==
-              'TS-' + ticket.ticketId
-                .slice('ticket_'.length)
-                .toUpperCase()
+            !isEventTicketNumberCompatible(
+        ticket.ticketId,
+        ticket.ticketNumber
+      )
           ) {
             return invalidOrder();
+          }
+
+          if (
+            SHORT_EVENT_TICKET_NUMBER_PATTERN.test(
+              ticket.ticketNumber
+            )
+          ) {
+            const numberSnapshot = await tx.get(
+              adminDb
+                .collection(EVENT_TICKET_NUMBER_INDEX)
+                .doc(ticket.ticketNumber)
+            );
+
+            const numberRecord = numberSnapshot.data();
+
+            if (
+              !numberSnapshot.exists ||
+              !numberRecord ||
+              numberRecord.schemaVersion !== 1 ||
+              numberRecord.ticketNumber !== ticket.ticketNumber ||
+              numberRecord.ticketId !== ticket.ticketId ||
+              numberRecord.eventId !== ticket.eventId ||
+              numberRecord.orderId !== ticket.orderId ||
+              numberRecord.ticketTypeId !== ticket.ticketTypeId
+            ) {
+              return invalidOrder();
+            }
           }
 
           const issuedAtMs =
@@ -362,6 +405,33 @@ export async function readConfirmedEventTickets(
             return invalidOrder();
           }
 
+          if (
+            options.includeTicketEvent === true &&
+            ticket.qrKeyVersion !== undefined
+          ) {
+            const version = ticket.qrKeyVersion;
+
+            if (
+              !Number.isInteger(version) ||
+              version < 1 ||
+              version > 999
+            ) {
+              return invalidOrder();
+            }
+
+            const credential = buildEventTicketQr(
+              ticket.ticketId,
+              version
+            );
+
+            if (!verifyEventTicketQrHash(
+              credential,
+              ticket.qrTokenHash
+            )) {
+              return invalidOrder();
+            }
+          }
+
           tickets.push({
             ticketId: ticket.ticketId,
 
@@ -378,6 +448,11 @@ export async function readConfirmedEventTickets(
             status: ticket.status,
 
             issuedAtMs,
+
+            ...(options.includeTicketEvent === true &&
+              ticket.qrKeyVersion !== undefined
+              ? { qrKeyVersion: ticket.qrKeyVersion }
+              : {}),
           });
         }
       }

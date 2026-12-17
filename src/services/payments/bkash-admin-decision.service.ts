@@ -1,3 +1,5 @@
+import { prepareEventTicketNumbers } from '@/services/event-ticket-number-allocation.service';
+
 import 'server-only';
 
 import {
@@ -531,6 +533,15 @@ export async function decideAdminBkashPayment(
             }
           );
 
+        const numberAllocation =
+          await prepareEventTicketNumbers(
+            tx,
+            adminDb,
+            ticket.ticketNumberPrefix,
+            item.quantity,
+            now
+          );
+
         // Recheck the review deadline after
         // all approval-specific reads.
         const finalNowMs = Date.now();
@@ -594,6 +605,7 @@ export async function decideAdminBkashPayment(
           tx,
           adminDb,
           {
+            numberAllocation,
             eventId: order.eventId,
 
             orderId: order.orderId,

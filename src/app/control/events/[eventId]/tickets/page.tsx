@@ -39,6 +39,8 @@ type TicketAccess = 'public' | 'invite_only';
 
 interface TicketForm {
   key: string;
+  ticketNumberPrefix: string;
+  prefixLocked: boolean;
   name: string;
   description: string;
   benefits: string;
@@ -57,6 +59,7 @@ interface TicketForm {
 interface SavedTicket {
   ticketType: {
     ticketTypeId: string;
+    ticketNumberPrefix?: string;
     name: string;
     description: string;
     benefits: string[];
@@ -123,6 +126,8 @@ function newTicket(
 ): TicketForm {
   return {
     key: crypto.randomUUID(),
+    ticketNumberPrefix: '',
+    prefixLocked: false,
     name: '',
     description: '',
     benefits: '',
@@ -158,6 +163,8 @@ function restoreTicket(
 
   return {
     key: ticket.ticketTypeId,
+    ticketNumberPrefix: ticket.ticketNumberPrefix ?? '',
+    prefixLocked: Boolean(ticket.ticketNumberPrefix),
     name: ticket.name,
     description: ticket.description,
     benefits: ticket.benefits.join('\n'),
@@ -505,6 +512,9 @@ export default function AdminEventTicketsPage() {
               : {}),
             access: ticket.access,
             name: ticket.name.trim(),
+            ...(ticket.ticketNumberPrefix
+              ? { ticketNumberPrefix: ticket.ticketNumberPrefix }
+              : {}),
             description: ticket.description,
             benefits: ticket.benefits
               .split('\n')
@@ -771,6 +781,37 @@ export default function AdminEventTicketsPage() {
                     )
                   }
                 />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-sm font-medium">
+                  Ticket Number Prefix
+                </span>
+
+                <input
+                  className={fieldClass}
+                  value={ticket.ticketNumberPrefix}
+                  disabled={publishedEditing && ticket.prefixLocked}
+                  maxLength={2}
+                  pattern="[A-Z]{2}"
+                  placeholder="GE"
+                  onChange={e =>
+                    updateTicket(
+                      ticket.key,
+                      'ticketNumberPrefix',
+                      e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z]/g, '')
+                        .slice(0, 2)
+                    )
+                  }
+                />
+
+                <p className="text-xs text-slate-500">
+                  {ticket.ticketNumberPrefix.length === 2
+                    ? 'Example: ' + ticket.ticketNumberPrefix + '-4827-1936'
+                    : 'Enter two English letters.'}
+                </p>
               </label>
 
               <label className="block space-y-1">

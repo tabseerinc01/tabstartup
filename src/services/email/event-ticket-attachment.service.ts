@@ -1,3 +1,5 @@
+import { isEventTicketNumberCompatible } from '@/lib/event-ticket-number';
+
 import 'server-only';
 
 import {
@@ -117,6 +119,7 @@ export async function readConfirmedEmailTicketInputs(
 
       participantName: ticket.participantName,
       ticketName: ticket.ticketName,
+      ticketId: ticket.ticketId,
       ticketNumber: ticket.ticketNumber,
       attendanceMode: ticket.attendanceMode,
 
@@ -128,6 +131,7 @@ export async function readConfirmedEmailTicketInputs(
       status: 'issued',
 
       issuedAtMs: ticket.issuedAtMs,
+      qrKeyVersion: ticket.qrKeyVersion,
     })
   );
 }
@@ -155,7 +159,8 @@ export async function generateConfirmedEmailAttachments(
   for (const input of inputs) {
     if (
       numbers.has(input.ticketNumber) ||
-      !/^TS-[A-F0-9]{64}$/.test(
+      !isEventTicketNumberCompatible(
+        input.ticketId,
         input.ticketNumber
       )
     ) {

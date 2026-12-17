@@ -1265,8 +1265,30 @@ export async function replaceDraftEventTickets(
         );
       }
 
+      const previousPrefix =
+        previous.ticketType.ticketNumberPrefix;
+
+      const requestedPrefix =
+        next.ticketType.ticketNumberPrefix;
+
+      if (
+        previousPrefix !== undefined &&
+        requestedPrefix !== undefined &&
+        previousPrefix !== requestedPrefix
+      ) {
+        throw new EventManagementError(
+          'EVENT_TICKET_DATA_INVALID'
+        );
+      }
+
+      const effectivePrefix =
+        previousPrefix ?? requestedPrefix;
+
       const ticketType: EventTicketType = {
         ...previous.ticketType,
+        ...(effectivePrefix !== undefined
+          ? { ticketNumberPrefix: effectivePrefix }
+          : {}),
         updatedAt: now,
       };
 

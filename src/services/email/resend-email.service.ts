@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { isValidEventTicketNumber } from '@/lib/event-ticket-number';
+
 const RESEND_ENDPOINT =
   'https://api.resend.com/emails';
 
@@ -111,8 +113,13 @@ function validAttachments(
     if (
       !attachment ||
       typeof attachment.filename !== 'string' ||
-      !/^TabStartup-Ticket-TS-[A-F0-9]{64}\.pdf$/.test(
-        attachment.filename
+      !attachment.filename.startsWith('TabStartup-Ticket-') ||
+      !attachment.filename.endsWith('.pdf') ||
+      !isValidEventTicketNumber(
+        attachment.filename.slice(
+          'TabStartup-Ticket-'.length,
+          -'.pdf'.length
+        )
       ) ||
       filenames.has(attachment.filename) ||
       typeof attachment.content !== 'string' ||

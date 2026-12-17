@@ -1,3 +1,5 @@
+import { prepareEventTicketNumbers } from '@/services/event-ticket-number-allocation.service';
+
 import 'server-only';
 
 import {
@@ -545,6 +547,15 @@ export async function decideAdminBkashRecovery(
             }
           );
 
+        const numberAllocation =
+          await prepareEventTicketNumbers(
+            tx,
+            adminDb,
+            ticket.ticketNumberPrefix,
+            item.quantity,
+            now
+          );
+
         // Recheck event eligibility after
         // all recovery approval reads.
         const finalNowMs = Date.now();
@@ -611,6 +622,7 @@ export async function decideAdminBkashRecovery(
           tx,
           adminDb,
           {
+            numberAllocation,
             eventId: order.eventId,
 
             orderId: order.orderId,

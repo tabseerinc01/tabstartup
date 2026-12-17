@@ -1,5 +1,7 @@
 'use client';
 
+import { isEventTicketNumberCompatible } from '@/lib/event-ticket-number';
+
 import {
   useEffect,
   useState,
@@ -353,10 +355,10 @@ function readOrder(
         ticket.ticketId
       ) ||
       ticketIds.has(ticket.ticketId) ||
-      ticket.ticketNumber !==
-        'TS-' + ticket.ticketId
-          .slice('ticket_'.length)
-          .toUpperCase() ||
+      !isEventTicketNumberCompatible(
+        ticket.ticketId,
+        ticket.ticketNumber
+      ) ||
       typeof ticket.participantName !== 'string' ||
       !ticket.participantName.trim() ||
       ticket.ticketName !== item.ticketName ||
